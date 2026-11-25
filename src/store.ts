@@ -1,0 +1,584 @@
+// UI state and actions. Actions call the audio engine directly; components
+// only re-render the readout afterward.
+
+import { create } from "zustand";
+import * as audio from "./audio/engine";
+import { downloadMidi } from "./midi";
+import { type Candidate, WEIGHTS, searchVoicings } from "./theory/search";
+import { HANDS } from "./theory/hands";
+import { type HomeFunction, cadenceTargets } from "./theory/functions";
+import { type Pick, pickSymbol } from "./theory/picker";
+import { parseChord } from "./theory/parse";
+import { keyName, spellInKey } from "./theory/spell";
+import * as S from "./theory/session";
+import { decodeSession, encodeSession } from "./theory/url";
+import type { ChordHint, Key, Session, Settings, StartType, Step, Voicing } from "./theory/types";
+
+export type Mode = "nudge" | "next";
+
+type NextState = {
+  text: string;
+  error: string | null;
+  note: string | null; // lock conflicts and the like
+  candidates: Candidate[];
+  index: number;
+  hint: ChordHint | null;
+  symbol: string;
+};
+
+// What progression playback is showing: a (possibly transposed) session and its step.
+type Playback = { session: Session; step: number; keyLabel: string | null };
+
+// Undo/redo restore whole snapshots, since steps can be inserted and deleted.
+type Snapshot = { session: Session; draft: Step | null };
+
+type State = {
+  session: Session;
+  draft: Step | null; // edits to the selected step not yet added to the history
+  past: Snapshot[];
+  future: Snapshot[];
+  startType: StartType;
+  settings: Settings;
+  mode: Mode;
+  selected: number;
+  next: NextState;
+  started: boolean;
+  loading: boolean;
+  helpOpen: boolean;
+  pendingHome: Key | null;
+  message: string | null; // one-line inline notice in the hint bar
+  flash: { seq: number; voices: number[] };
+  playback: Playback | null;
+  pick: Pick;
+  shareOpen: boolean;
+  shareError: string | null;
+};
+
+// The chord input registers itself so key handlers can focus it in the same
+// event; focusing from a render effect drops keys typed right after N.
+let focusChordInput: (() => void) | null = null;
+export const registerChordInput = (f: (() => void) | null) => {
+  focusChordInput = f;
+};
+let focusPicker: (() => void) | null = null;
+export const registerPicker = (f: (() => void) | null) => {
+  focusPicker = f;
+};
+
+const SETTINGS_KEY = "vlp.settings";
+const DEFAULT_SETTINGS: Settings = { timbre: "piano", legato: true, droneOn: false, droneVolume: 0.3, tempo: 80, loop: true, keyOrder: "fourths" };
+const BEATS_PER_CHORD = 2;
+const UNDO_LIMIT = 200;
+
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function saveSettings(s: Settings) {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  } catch {
+    /* settings just won't persist */
+  }
+}
+
+const EMPTY_NEXT: NextState = { text: "", error: null, note: null, candidates: [], index: 0, hint: null, symbol: "" };
+const HOME: Key = { tonic: 0, mode: "major" };
+
+const fromHash = () => (location.hash.length > 1 ? decodeSession(location.hash.slice(1)) : null);
+
+export const useStore = create<State>(() => ({
+  session: fromHash() ?? S.newSession(HOME, "shell7", 4),
+  draft: null,
+  past: [],
+  future: [],
+  startType: "shell7",
+  settings: loadSettings(),
+  mode: "nudge",
+  selected: 1,
+  next: EMPTY_NEXT,
+  started: false,
+  loading: false,
+  helpOpen: false,
+  pendingHome: null,
+  message: null,
+  flash: { seq: 0, voices: [] },
+  playback: null,
+  pick: { degree: 2, quality: "m7", of: 0 },
+  shareOpen: false,
+  shareError: null,
+}));
+
+// Share codes: the URL-hash encoding with a recognizable prefix.
+const CODE_PREFIX = "VLP1-";
+export const shareCode = (s: Session) => CODE_PREFIX + encodeSession(s);
+function readCode(text: string): Session | null {
+  const t = text.trim();
+  const body = t.includes("#") ? t.slice(t.lastIndexOf("#") + 1) : t.startsWith(CODE_PREFIX) ? t.slice(CODE_PREFIX.length) : t;
+  return decodeSession(body.replace(/\s+/g, ""));
+}
+
+const get = useStore.getState;
+const set = useStore.setState;
+
+// --- Derived views (also used by components) ---
+
+export function viewSession(st: State): Session {
+  return st.playback ? { ...st.playback.session, cursor: st.playback.step } : st.session;
+}
+// The step the readout shows: the draft while editing, else the selected step.
+export function workingStep(st: State): Step {
+  return st.playback ? st.playback.session.steps[st.playback.step] : (st.draft ?? S.current(st.session));
+}
+// What the working step's motion is measured from.
+export function previousStep(st: State): Step | undefined {
+  if (st.playback) return st.playback.session.steps[st.playback.step - 1];
+  return st.draft ? S.current(st.session) : S.previous(st.session);
+}
+
+const working = () => workingStep(get()).voicing;
+const legato = () => get().settings.legato;
+
+function flash(voices: number[]) {
+  set((s) => ({ flash: { seq: s.flash.seq + 1, voices } }));
+}
+
+function changed(a: Voicing, b: Voicing) {
+  return b.map((m, i) => (m !== a[i] ? i : -1)).filter((i) => i >= 0);
+}
+
+function snapshot() {
+  const { session, draft, past } = get();
+  set({ past: [...past.slice(-UNDO_LIMIT + 1), { session, draft }], future: [] });
+}
+
+function makeDraft(v: Voicing): Step | null {
+  const { session } = get();
+  const base = S.current(session);
+  if (v.length === base.voicing.length && v.every((m, i) => m === base.voicing[i])) return null;
+  return S.makeStep(v, base.voicing, "nudge", session.home);
+}
+
+// Apply an edit: record undo, stop playback, sound the new working chord fresh.
+function apply(session: Session, draft: Step | null, opts: { sound?: boolean; message?: string | null } = {}) {
+  stopPlayback();
+  const before = working();
+  snapshot();
+  audio.allNotesOff();
+  set({ session, draft, message: opts.message ?? null });
+  const v = working();
+  set((s) => ({ selected: Math.min(s.selected, v.length - 1) }));
+  if (opts.sound !== false) audio.play(v, false);
+  flash(changed(before, v));
+}
+
+function stopPlayback() {
+  if (!get().playback) return;
+  audio.allNotesOff();
+  set({ playback: null });
+}
+
+function restore(snap: Snapshot) {
+  stopPlayback();
+  audio.allNotesOff();
+  set({ session: snap.session, draft: snap.draft, mode: "nudge", next: EMPTY_NEXT });
+  const v = working();
+  set((s) => ({ selected: Math.min(s.selected, v.length - 1), message: null }));
+  audio.play(v, false);
+}
+
+export const actions = {
+  async start() {
+    if (get().started || get().loading) return;
+    set({ loading: true });
+    try {
+      await audio.init();
+      audio.setTimbre(get().settings.timbre);
+      set({ started: true, loading: false });
+      audio.play(working(), false);
+    } catch (e) {
+      set({ loading: false, message: `Sound failed to start: ${(e as Error).message}` });
+    }
+  },
+
+  select(voice: number) {
+    if (voice >= working().length) return;
+    set({ selected: voice, message: null });
+  },
+
+  // Nudges edit the draft; nothing enters the history until it is added.
+  nudge(delta: number, voice = get().selected) {
+    stopPlayback();
+    const { session } = get();
+    const v = working();
+    if (voice >= v.length) return;
+    const next = S.nudgeVoicing(v, voice, delta, session.locks);
+    if (!next) {
+      const locked = (voice === 0 && session.locks.bass) || (voice === v.length - 1 && session.locks.top);
+      set({ message: locked ? `Voice ${voice + 1} is locked — press ${voice === 0 ? "B" : "L"} to unlock` : "That's the edge of the keyboard" });
+      return;
+    }
+    snapshot();
+    set({ draft: makeDraft(next), selected: voice, message: null });
+    audio.play(next, legato());
+    flash([voice]);
+  },
+
+  addDraft() {
+    const { draft, session } = get();
+    if (!draft) return;
+    apply(S.insertAfterCursor(session, draft), null, { sound: false, message: `Added as step ${session.cursor + 2}` });
+  },
+  replaceWithDraft() {
+    const { draft, session } = get();
+    if (!draft) return;
+    const step = S.makeStep(draft.voicing, S.previous(session)?.voicing, S.current(session).source === "start" ? "start" : "nudge", session.home);
+    apply(S.replaceAtCursor(session, step), null, { sound: false, message: `Replaced step ${session.cursor + 1}` });
+  },
+  discardDraft() {
+    if (!get().draft) return;
+    apply(get().session, null);
+  },
+  deleteStep() {
+    const { session } = get();
+    const next = S.deleteAtCursor(session);
+    if (!next) {
+      set({ message: "The only step can't be deleted — use Clear to start over" });
+      return;
+    }
+    apply(next, null, { message: `Deleted step ${session.cursor + 1}` });
+  },
+
+  deleteStepAt(i: number) {
+    const { session, draft } = get();
+    const next = S.deleteAt(session, i);
+    if (!next) return;
+    // Deleting the step a draft was made from drops the draft too.
+    apply(next, i === session.cursor ? null : draft, { message: `Deleted step ${i + 1}` });
+  },
+
+  // Esc in nudge mode: stop playback, else drop unsaved edits.
+  escape() {
+    if (get().shareOpen) return actions.toggleShare(false);
+    if (get().playback) return actions.togglePlay();
+    actions.discardDraft();
+  },
+
+  replay() {
+    stopPlayback();
+    const st = get();
+    const prev = previousStep(st);
+    const cur = workingStep(st);
+    if (prev) audio.playTransition(prev.voicing, cur.voicing, legato());
+    else audio.play(cur.voicing, false);
+    flash(prev ? changed(prev.voicing, cur.voicing) : []);
+  },
+
+  undo() {
+    const { past, future, session, draft } = get();
+    const snap = past.at(-1);
+    if (!snap) return;
+    set({ past: past.slice(0, -1), future: [...future, { session, draft }] });
+    restore(snap);
+  },
+  redo() {
+    const { past, future, session, draft } = get();
+    const snap = future.at(-1);
+    if (!snap) return;
+    set({ future: future.slice(0, -1), past: [...past, { session, draft }] });
+    restore(snap);
+  },
+
+  // Selecting a step drops unsaved edits (undo brings them back).
+  jump(i: number) {
+    const { session, draft } = get();
+    const target = Math.max(0, Math.min(session.steps.length - 1, i));
+    if (target === session.cursor && !draft) {
+      stopPlayback();
+      audio.play(working(), false);
+      return;
+    }
+    if (draft) apply(S.jump(session, target), null);
+    else {
+      stopPlayback();
+      const before = working();
+      set({ session: S.jump(session, target), message: null });
+      audio.allNotesOff();
+      audio.play(working(), false);
+      set((s) => ({ selected: Math.min(s.selected, working().length - 1) }));
+      flash(changed(before, working()));
+    }
+  },
+  stepBy(delta: number) {
+    actions.jump(get().session.cursor + delta);
+  },
+
+  clear() {
+    const { session, startType } = get();
+    actions.cancelNext();
+    apply(S.newSession(session.home, startType, working().length, session.locks), null);
+  },
+
+  toggleLock(which: "top" | "bass") {
+    const s = get().session;
+    set({ session: { ...s, locks: { ...s.locks, [which]: !s.locks[which] } }, message: null });
+  },
+
+  // With a single step these reshape the start chord; later they edit the draft.
+  changeVoices(delta: 1 | -1) {
+    const { session, startType } = get();
+    const n = working().length + delta;
+    if (session.steps.length === 1 && !get().draft) {
+      if (n >= S.MIN_VOICES && n <= S.MAX_VOICES) apply(S.newSession(session.home, startType, n, session.locks), null);
+      return;
+    }
+    const v = S.changeVoiceCount(working(), delta);
+    if (v) apply(session, makeDraft(v));
+  },
+
+  setStartType(t: StartType) {
+    const { session } = get();
+    set({ startType: t });
+    const n = working().length;
+    if (session.steps.length === 1 && !get().draft) apply(S.newSession(session.home, t, n, session.locks), null);
+    else apply(session, makeDraft(S.startVoicing(session.home, t, n)));
+  },
+
+  requestHome(k: Key) {
+    const { session, startType } = get();
+    if (k.tonic === session.home.tonic && k.mode === session.home.mode) return;
+    if (session.steps.length === 1 && !get().draft) apply(S.newSession(k, startType, working().length, session.locks), null);
+    else set({ pendingHome: k });
+  },
+  resolveHome(how: "transpose" | "reinterpret" | "cancel") {
+    const k = get().pendingHome;
+    set({ pendingHome: null });
+    if (!k || how === "cancel") return;
+    const s = get().session;
+    if (how === "transpose") apply(S.transpose(s, k), null);
+    else apply(S.reinterpret(s, k), null, { message: `Same notes, now heard in ${keyName(k)}` });
+  },
+
+  transposeTo(tonic: number) {
+    const s = get().session;
+    if (tonic === s.home.tonic) return;
+    const k: Key = { tonic, mode: s.home.mode };
+    apply(S.transpose(s, k), null, { message: `Transposed to ${keyName(k)}` });
+  },
+
+  setSettings(p: Partial<Settings>) {
+    const settings = { ...get().settings, ...p };
+    set({ settings });
+    saveSettings(settings);
+    if (p.timbre) audio.setTimbre(p.timbre);
+  },
+
+  toggleHelp() {
+    set((s) => ({ helpOpen: !s.helpOpen }));
+  },
+
+  // --- Progression playback ---
+  togglePlay() {
+    if (get().playback) return stopPlayback();
+    actions.cancelNext();
+    const { session, settings } = get();
+    set({ playback: { session, step: 0, keyLabel: null }, message: null });
+    audio.playSequence(session.steps.map((s) => s.voicing), {
+      secondsPer: (BEATS_PER_CHORD * 60) / settings.tempo,
+      legato: settings.legato,
+      loop: settings.loop,
+      onStep: (i) => set((st) => (st.playback ? { playback: { ...st.playback, step: i } } : {})),
+      onEnd: () => set({ playback: null }),
+    });
+  },
+  playAllKeys() {
+    if (get().playback) stopPlayback();
+    actions.cancelNext();
+    const { session, settings } = get();
+    const keys = S.keyCycle(session.home, settings.keyOrder);
+    // Each key is transposed from the original so the register never drifts.
+    const sessions = keys.map((k) => S.transpose(session, k));
+    const n = session.steps.length;
+    const flat = sessions.flatMap((s) => s.steps.map((st) => st.voicing));
+    const fresh = new Set(sessions.map((_, i) => i * n));
+    const show = (i: number) => ({ session: sessions[Math.floor(i / n)], step: i % n, keyLabel: keyName(keys[Math.floor(i / n)]) });
+    set({ playback: show(0), message: null });
+    audio.playSequence(flat, {
+      secondsPer: (BEATS_PER_CHORD * 60) / settings.tempo,
+      legato: settings.legato,
+      loop: settings.loop,
+      fresh,
+      onStep: (i) => set((st) => (st.playback ? { playback: show(i) } : {})),
+      onEnd: () => set({ playback: null }),
+    });
+  },
+
+  exportMidi() {
+    const { session, settings } = get();
+    downloadMidi(session, settings.tempo, settings.legato);
+    set({ message: "Saved voice-leading.mid (one bar per step)" });
+  },
+  toggleShare(open = !get().shareOpen) {
+    set({ shareOpen: open, shareError: null });
+  },
+  async copyCode() {
+    try {
+      await navigator.clipboard.writeText(shareCode(get().session));
+      set({ message: "Code copied — paste it into Load on any copy of the app" });
+    } catch {
+      set({ message: "Couldn't reach the clipboard — select the code and copy it" });
+    }
+  },
+  loadCode(text: string) {
+    const s = readCode(text);
+    if (!s) {
+      set({ shareError: "That code didn't read — paste the whole thing, starting with VLP1-" });
+      return;
+    }
+    actions.cancelNext();
+    apply(s, null, { message: `Loaded ${s.steps.length} step${s.steps.length > 1 ? "s" : ""} in ${keyName(s.home)}` });
+    set({ shareOpen: false, shareError: null });
+  },
+
+  // --- Home panel ---
+  toggleDrone() {
+    actions.setSettings({ droneOn: !get().settings.droneOn });
+  },
+  // The cadence a commit would append, voice-led by the same search.
+  cadenceFor(f: HomeFunction): Step[] {
+    const { session } = get();
+    let from = working();
+    const steps: Step[] = [];
+    for (const t of cadenceTargets(f)) {
+      const c = searchVoicings(from, t, session.locks).candidates[0];
+      if (!c) break;
+      steps.push(S.makeStep(c.voicing, from, "cadence", session.home, { cost: c.cost, hint: t.hint }));
+      from = c.voicing;
+    }
+    return steps;
+  },
+  previewCadence(f: HomeFunction) {
+    stopPlayback();
+    const steps = actions.cadenceFor(f);
+    audio.playSequence([working(), ...steps.map((s) => s.voicing)], {
+      secondsPer: (BEATS_PER_CHORD * 60) / get().settings.tempo,
+      legato: legato(),
+      loop: false,
+      onStep: () => {},
+      onEnd: () => {},
+    });
+  },
+  // One undo step removes the whole cadence (and the draft it started from).
+  commitCadence(f: HomeFunction) {
+    const { draft } = get();
+    const steps = actions.cadenceFor(f);
+    if (!steps.length) return;
+    const start = working();
+    let s = get().session;
+    if (draft) s = S.insertAfterCursor(s, draft);
+    for (const st of steps) s = S.insertAfterCursor(s, st);
+    actions.cancelNext();
+    apply(s, null, { sound: false, message: `Cadence into ${keyName(f.key)} added — home is still ${keyName(s.home)}` });
+    audio.playSequence([start, ...steps.map((x) => x.voicing)], {
+      secondsPer: (BEATS_PER_CHORD * 60) / get().settings.tempo,
+      legato: legato(),
+      loop: false,
+      onStep: () => {},
+      onEnd: () => {},
+    });
+  },
+
+  // --- Function picker: fills the input with the symbol and voices it ---
+  setPick(p: Partial<Pick>) {
+    const pick = { ...get().pick, ...p };
+    set({ pick });
+    actions.setNextText(pickSymbol(pick, get().session.home));
+    actions.submitNext();
+  },
+
+  // --- Next chord ---
+  openNext(target: "input" | "picker" = "input") {
+    (target === "picker" ? focusPicker : focusChordInput)?.();
+    if (get().mode !== "next") set({ mode: "next", message: null });
+  },
+  setNextText(text: string) {
+    set((s) => ({ mode: "next", next: { ...EMPTY_NEXT, text, symbol: s.next.symbol } }));
+  },
+  submitNext() {
+    stopPlayback();
+    const { next, session } = get();
+    if (!next.text.trim()) return;
+    const r = parseChord(next.text);
+    if (!r.ok) {
+      set({ next: { ...EMPTY_NEXT, text: next.text, error: r.error } });
+      return;
+    }
+    const c = r.chord;
+    const res = searchVoicings(working(), { root: c.root, quality: c.quality, bass: c.bass }, session.locks);
+    let note: string | null = null;
+    const symbol = c.rootName + c.quality.display + (c.bassName ? "/" + c.bassName : "");
+    if (res.lockConflict) {
+      const name = spellInKey(res.lockConflict.pc, session.home);
+      note = `${res.lockConflict.voice === "melody" ? "Melody" : "Bass"} note ${name} doesn't fit ${symbol} — showing unlocked voicings`;
+    }
+    if (!res.candidates.length) {
+      set({ next: { ...EMPTY_NEXT, text: next.text, error: "No voicing found in range — try adding a voice" } });
+      return;
+    }
+    const hint: ChordHint = { root: c.root, quality: c.quality.key, bass: c.bass, rootName: c.rootName };
+    set({ mode: "next", next: { text: next.text, error: null, note, candidates: res.candidates, index: 0, hint, symbol } });
+    audio.playTransition(working(), res.candidates[0].voicing, legato());
+  },
+  pickCandidate(index: number) {
+    const { next } = get();
+    if (index < 0 || index >= next.candidates.length) return;
+    set({ next: { ...next, index } });
+    audio.playTransition(working(), next.candidates[index].voicing, legato());
+  },
+  cycleCandidate(delta: number) {
+    const n = get().next.candidates.length;
+    if (n) actions.pickCandidate((get().next.index + delta + n) % n);
+  },
+  // Committing is an explicit entry: the chord goes in after the selected step.
+  commitNext() {
+    const { next, session } = get();
+    const c = next.candidates[next.index];
+    if (!c || !next.hint) return;
+    const before = working();
+    const step = S.makeStep(c.voicing, S.current(session).voicing, "target", session.home, { cost: c.cost, hint: next.hint });
+    apply(S.insertAfterCursor(session, step), null, { sound: false });
+    set({ mode: "nudge", next: EMPTY_NEXT });
+    audio.playTransition(before, c.voicing, legato());
+  },
+  cancelNext() {
+    const wasAuditioning = get().next.candidates.length > 0;
+    set({ mode: "nudge", next: EMPTY_NEXT });
+    if (wasAuditioning) {
+      audio.allNotesOff();
+      audio.play(working(), false);
+    }
+  },
+};
+
+// The drone follows the home key, or the key being played in All 12 keys.
+useStore.subscribe((st) => {
+  const home = st.playback?.session.home ?? st.session.home;
+  audio.updateDrone(st.started && st.settings.droneOn, home.tonic, st.settings.droneVolume);
+});
+
+// Keep the progression in the URL hash so a reload or a shared link restores it.
+useStore.subscribe((st, prev) => {
+  if (st.session === prev.session) return;
+  try {
+    history.replaceState(null, "", `#${encodeSession(st.session)}`);
+  } catch {
+    /* ignore */
+  }
+});
+
+if (import.meta.env.DEV) Object.assign(window, { vlp: { store: useStore, actions, weights: WEIGHTS, hands: HANDS } });

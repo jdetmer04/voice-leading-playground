@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { Midi as MidiFile } from "@tonejs/midi";
+import { Note } from "tonal";
+import { spanWarning } from "./hands";
+import { searchVoicings } from "./search";
+import { parseChord } from "./parse";
+import * as S from "./session";
+import { decodeSession, encodeSession } from "./url";
+import { sessionToMidi } from "../midi";
+import { routeKey } from "../keys";
+import type { Key, Voicing } from "./types";
+
+const C: Key = { tonic: 0, mode: "major" };
+const m = (...names: string[]): Voicing => names.map((n) => Note.midi(n)!);
+const ev = (key: string, shiftKey = false) => ({ key, shiftKey, ctrlKey: false, metaKey: false, inInput: false, repeat: false });
+
+function progression() {
+  let s = S.newSession(C, "shell7", 4);
+  for (const v of [m("D2", "C4", "F4", "A4"), m("C#2", "B3", "F4", "G#4"), m("C2", "B3", "E4", "G4")])
+    s = S.insertAfterCursor(s, S.makeStep(v, S.current(s).voicing, "target", C));
+  return s;
+}
+
+describe("history editing", () => {
+  it("nudging produces a voicing, not a step", () => {
+    const s = S.newSession(C, "shell7", 4);
+    const v = S.nudgeVoicing(S.current(s).voicing, 3, 2, s.locks);
+    expect(v).toEqual(m("C2", "B3", "E4", "A4"));
+    expect(s.steps).toHaveLength(1);
+  });
+  it("respects locks", () => {
+    expect(S.nudgeVoicing(m("C2", "B3", "E4", "G4"), 3, 1, { top: true, bass: false })).toBeNull();
+  });
+  it("inserts after the selected step without discarding later ones, and recomputes motion", () => {
+    let s = S.jump(progression(), 1);
+    s = S.insertAfterCursor(s, S.makeStep(m("D2", "C4", "F4", "Bb4"), undefined, "nudge", C));
+    expect(s.steps).toHaveLength(5);
+    expect(s.cursor).toBe(2);
+    expect(s.steps[2].motion).toEqual([0, 0, 0, 1]);
+    expect(s.steps[3].motion).toEqual([-1, -1, 0, -2]);
+  });
+  it("deletes the selected step and relinks motion", () => {
+    const s = S.deleteAtCursor(S.jump(progression(), 2))!;
+    expect(s.steps).toHaveLength(3);
+    expect(s.cursor).toBe(1);
+    expect(s.steps[2].motion).toEqual([-2, -1, -1, -2]);
+    expect(S.deleteAtCursor(S.newSession(C, "shell7", 4))).toBeNull();
+  });
+  it("cycles keys by fourths from home", () => {
+    expect(S.keyCycle(C, "fourths").map((k) => k.tonic)).toEqual([0, 5, 10, 3, 8, 1, 6, 11, 4, 9, 2, 7]);
+    const r = S.keyCycle(C, "random").map((k) => k.tonic);
+    expect(r[0]).toBe(0);
+    expect([...r].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+  it("transposes in the nearest direction", () => {
+    const s = S.transpose(progression(), { tonic: 7, mode: "major" });
+    expect(s.steps[0].voicing).toEqual(m("G1", "F#3", "B3", "D4"));
+    expect(s.steps[1].readings[0].symbol).toBe("Am7");
+  });
+});
+
+describe("hands", () => {
+  it("accepts ordinary voicings", () => {
+    expect(spanWarning(m("C2", "B3", "E4", "G4"))).toBeNull();
+    expect(spanWarning(m("C2", "G2", "E3", "Bb3", "D4", "G4"))).toBeNull();
+  });
+  it("warns when the right hand needs a 12th", () => {
+    expect(spanWarning(m("C2", "E4", "B5"))).toBe("right hand needs a 12th");
+  });
+});
+
+describe("search", () => {
+  it("offers up to 6 candidates", () => {
+    const r = parseChord("Am9");
+    if (!r.ok) throw new Error();
+    const cs = searchVoicings(m("C2", "B3", "E4", "G4"), { root: r.chord.root, quality: r.chord.quality, bass: r.chord.bass }).candidates;
+    expect(cs.length).toBe(6);
+  });
+});
+
+describe("url", () => {
+  it("round-trips a session, keeping typed names", () => {
+    let s = progression();
+    s = S.insertAfterCursor(s, S.makeStep(m("C2", "Bb3", "D4", "F4"), undefined, "target", C, { hint: { root: 10, quality: "", bass: 0, rootName: "B♭" } }));
+    const d = decodeSession(encodeSession(s))!;
+    expect(d.steps.map((x) => x.voicing)).toEqual(s.steps.map((x) => x.voicing));
+    expect(d.steps.at(-1)!.readings[0].symbol).toBe("B♭/C");
+    expect(d.cursor).toBe(s.cursor);
+    expect(decodeSession("garbage!")).toBeNull();
+  });
+});
+
+describe("midi", () => {
+  it("writes one bar per step and ties held voices with legato", () => {
+    const s = progression();
+    const tied = new MidiFile(sessionToMidi(s, 80, true));
+    const loose = new MidiFile(sessionToMidi(s, 80, false));
+    expect(loose.tracks[0].notes).toHaveLength(16);
+    expect(tied.tracks[0].notes.length).toBeLessThan(16);
+    expect(loose.duration).toBeCloseTo(4 * 3, 1);
+  });
+});
+
+describe("keys", () => {
+  it("Enter adds, Shift+Enter replaces, Delete deletes in nudge mode", () => {
+    const ctx = { mode: "nudge" as const, hasCandidates: false, helpOpen: false };
+    expect(routeKey(ev("Enter"), ctx)).toEqual({ type: "addDraft" });
+    expect(routeKey(ev("Enter", true), ctx)).toEqual({ type: "replaceStep" });
+    expect(routeKey(ev("Delete"), ctx)).toEqual({ type: "deleteStep" });
+  });
+  it("number keys pick candidates in next-chord mode", () => {
+    expect(routeKey(ev("4"), { mode: "next", hasCandidates: true, helpOpen: false })).toEqual({ type: "pickCandidate", index: 3 });
+  });
+});

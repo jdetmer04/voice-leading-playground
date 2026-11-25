@@ -1,0 +1,125 @@
+// The session is a pure value; every edit returns a new session.
+
+import { type Key, type Locks, type PC, type Session, type StartType, type Step, type Voicing, pc } from "./types";
+import { readingsFor } from "./detect";
+
+export const MIN_VOICES = 3;
+export const MAX_VOICES = 6;
+
+// Starting voicings in C, as semitones from C2.
+const START: Record<StartType, Record<Key["mode"], Record<number, number[]>>> = {
+  shell7: {
+    major: { 3: [0, 23, 28], 4: [0, 23, 28, 31], 5: [0, 23, 28, 31, 38], 6: [0, 19, 23, 26, 28, 33] },
+    minor: { 3: [0, 22, 27], 4: [0, 22, 27, 31], 5: [0, 22, 27, 31, 38], 6: [0, 19, 22, 26, 27, 29] },
+  },
+  triad: {
+    major: { 3: [0, 28, 31], 4: [0, 24, 28, 31], 5: [0, 24, 28, 31, 36], 6: [0, 19, 24, 28, 31, 36] },
+    minor: { 3: [0, 27, 31], 4: [0, 24, 27, 31], 5: [0, 24, 27, 31, 36], 6: [0, 19, 24, 27, 31, 36] },
+  },
+};
+
+export function startVoicing(home: Key, type: StartType, voices: number): Voicing {
+  const offset = home.tonic <= 5 ? home.tonic : home.tonic - 12;
+  return START[type][home.mode][voices].map((s) => 36 + s + offset);
+}
+
+export function motionBetween(prev: Voicing | undefined, next: Voicing): number[] {
+  return next.map((m, i) => (prev && prev[i] !== undefined ? m - prev[i] : 0));
+}
+
+export function makeStep(voicing: Voicing, prev: Voicing | undefined, source: Step["source"], home: Key, extra: Partial<Step> = {}): Step {
+  return { voicing, readings: readingsFor(voicing, home, extra.hint), source, motion: motionBetween(prev, voicing), ...extra };
+}
+
+export function newSession(home: Key, type: StartType, voices: number, locks: Locks = { top: false, bass: false }): Session {
+  return { home, steps: [makeStep(startVoicing(home, type, voices), undefined, "start", home)], cursor: 0, locks };
+}
+
+export const current = (s: Session) => s.steps[s.cursor];
+export const previous = (s: Session) => (s.cursor > 0 ? s.steps[s.cursor - 1] : undefined);
+
+// Motion is always relative to the step before it in the list.
+function withMotion(steps: Step[]): Step[] {
+  return steps.map((st, i) => ({ ...st, motion: motionBetween(steps[i - 1]?.voicing, st.voicing) }));
+}
+
+// Steps are added deliberately (Enter, or committing a next chord), right
+// after the selected step; nothing after it is discarded.
+export function insertAfterCursor(s: Session, step: Step): Session {
+  const steps = [...s.steps.slice(0, s.cursor + 1), step, ...s.steps.slice(s.cursor + 1)];
+  return { ...s, steps: withMotion(steps), cursor: s.cursor + 1 };
+}
+
+export function replaceAtCursor(s: Session, step: Step): Session {
+  const steps = s.steps.map((st, i) => (i === s.cursor ? step : st));
+  return { ...s, steps: withMotion(steps) };
+}
+
+export function deleteAt(s: Session, i: number): Session | null {
+  if (s.steps.length <= 1 || i < 0 || i >= s.steps.length) return null;
+  const steps = s.steps.filter((_, j) => j !== i);
+  const cursor = i < s.cursor || (i === s.cursor && i > 0) ? s.cursor - 1 : s.cursor;
+  return { ...s, steps: withMotion(steps), cursor: Math.min(cursor, steps.length - 1) };
+}
+
+export const deleteAtCursor = (s: Session) => deleteAt(s, s.cursor);
+
+export function nudgeVoicing(v: Voicing, voice: number, delta: number, locks: Locks): Voicing | null {
+  const top = v.length - 1;
+  if ((voice === 0 && locks.bass) || (voice === top && locks.top)) return null;
+  const next = v.slice();
+  next[voice] = Math.max(21, Math.min(108, next[voice] + delta));
+  return next[voice] === v[voice] ? null : next;
+}
+
+// Add a voice doubling the nearest sounding tone above the top, or drop the top voice.
+export function changeVoiceCount(v: Voicing, delta: 1 | -1): Voicing | null {
+  const n = v.length + delta;
+  if (n < MIN_VOICES || n > MAX_VOICES) return null;
+  if (delta < 0) return v.slice(0, -1);
+  const present = new Set(v.map(pc));
+  let add = v[v.length - 1] + 1;
+  while (!present.has(pc(add))) add++;
+  return [...v, add];
+}
+
+export const jump = (s: Session, i: number) => ({ ...s, cursor: Math.max(0, Math.min(s.steps.length - 1, i)) });
+
+// Keep the notes; recompute names and functions against the new home.
+export function reinterpret(s: Session, home: Key): Session {
+  return { ...s, home, steps: s.steps.map((st) => ({ ...st, readings: readingsFor(st.voicing, home, st.hint) })) };
+}
+
+// Nearest-direction shift between two tonics, −6..+5 semitones.
+export function shiftBetween(from: PC, to: PC): number {
+  const d = pc(to - from);
+  return d > 5 ? d - 12 : d;
+}
+
+// Move every note into the new key.
+export function transpose(s: Session, home: Key): Session {
+  const d = shiftBetween(s.home.tonic, home.tonic);
+  const steps = s.steps.map((st) => {
+    const voicing = st.voicing.map((m) => m + d);
+    const hint = st.hint && { root: pc(st.hint.root + d), quality: st.hint.quality, bass: pc(st.hint.bass + d) };
+    return { ...st, voicing, hint, readings: readingsFor(voicing, home, hint) };
+  });
+  return { ...s, home, steps };
+}
+
+export const KEY_ORDERS = ["fourths", "chromatic", "random"] as const;
+export type KeyOrder = (typeof KEY_ORDERS)[number];
+
+// The 12 keys to play through, starting from home.
+export function keyCycle(home: Key, order: KeyOrder, rand: () => number = Math.random): Key[] {
+  let tonics = Array.from({ length: 12 }, (_, i) => pc(home.tonic + (order === "fourths" ? 5 * i : i)));
+  if (order === "random") {
+    const rest = tonics.slice(1);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    tonics = [tonics[0], ...rest];
+  }
+  return tonics.map((tonic) => ({ tonic, mode: home.mode }));
+}
