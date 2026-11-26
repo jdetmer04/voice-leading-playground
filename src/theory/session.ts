@@ -1,6 +1,6 @@
 // The session is a pure value; every edit returns a new session.
 
-import { type Key, type Locks, type PC, type Session, type StartType, type Step, type Voicing, pc } from "./types";
+import { type Key, type Locks, type PC, type Session, type Settings, type StartType, type Step, type Voicing, pc } from "./types";
 import { readingsFor } from "./detect";
 
 export const MIN_VOICES = 3;
@@ -62,7 +62,6 @@ export function deleteAt(s: Session, i: number): Session | null {
   return { ...s, steps: withMotion(steps), cursor: Math.min(cursor, steps.length - 1) };
 }
 
-export const deleteAtCursor = (s: Session) => deleteAt(s, s.cursor);
 
 export function nudgeVoicing(v: Voicing, voice: number, delta: number, locks: Locks): Voicing | null {
   const top = v.length - 1;
@@ -107,8 +106,7 @@ export function transpose(s: Session, home: Key): Session {
   return { ...s, home, steps };
 }
 
-export const KEY_ORDERS = ["fourths", "chromatic", "random"] as const;
-export type KeyOrder = (typeof KEY_ORDERS)[number];
+export type KeyOrder = Settings["keyOrder"];
 
 // The 12 keys to play through, starting from home.
 export function keyCycle(home: Key, order: KeyOrder, rand: () => number = Math.random): Key[] {

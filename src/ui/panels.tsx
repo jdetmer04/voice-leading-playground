@@ -2,14 +2,16 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { latencyMs } from "../audio/engine";
 import { readingsFor } from "../theory/detect";
 import { spanWarning } from "../theory/hands";
-import { actions, previousStep, registerChordInput, registerPicker, shareCode, useStore, viewSession, workingStep } from "../store";
+import { actions, previousStep, registerChordInput, registerPicker, useStore, viewSession, workingStep } from "../store";
 import { homeFunctions } from "../theory/functions";
-import { DEGREES, OF_DEGREES, PICKER_QUALITIES, pickLabel } from "../theory/picker";
+import { DEGREES, OF_DEGREES, pickLabel } from "../theory/picker";
+import { QUALITIES } from "../theory/qualities";
 import * as S from "../theory/session";
 import { smoothness } from "../theory/search";
 import { keyName, noteName, tonicName } from "../theory/spell";
 import type { Key, Voicing } from "../theory/types";
 import { Keyboard } from "./canvases";
+import { SharePanel, TunePanel } from "./floating";
 import { SMOOTH_LABEL, VOICE_COLORS, motionText, omittedText, spellingFor, voicingText } from "./format";
 
 const TONICS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -121,38 +123,13 @@ export function TopBar() {
         </span>
         <span class="spacer" />
         <button onClick={actions.exportMidi}>MIDI</button>
-        <button class={st.shareOpen ? "on" : ""} onClick={() => actions.toggleShare()}>Save / load code</button>
+        <button class={st.panel === "tune" ? "on" : ""} onClick={() => actions.togglePanel("tune")}>Tune by ear</button>
+        <button class={st.panel === "share" ? "on" : ""} onClick={() => actions.togglePanel("share")}>Save / load code</button>
         <button onClick={actions.toggleHelp}>Shortcuts (?)</button>
       </div>
-      {st.shareOpen && <SharePanel />}
+      {st.panel === "share" && <SharePanel />}
+      {st.panel === "tune" && <TunePanel />}
     </header>
-  );
-}
-
-// Save/load as a pasteable code, so progressions don't depend on the page's URL.
-function SharePanel() {
-  const st = useStore();
-  const code = shareCode(st.session);
-  const paste = useRef<HTMLTextAreaElement>(null);
-  const escClose = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      actions.toggleShare(false);
-    }
-  };
-  return (
-    <div class="share" onKeyDown={escClose}>
-      <button class="close" aria-label="Close" onClick={() => actions.toggleShare(false)}>✕</button>
-      <div class="share-label">This progression ({st.session.steps.length} steps, {keyName(st.session.home)})</div>
-      <textarea class="code" readOnly value={code} onFocus={(e) => e.currentTarget.select()} rows={3} />
-      <div class="share-row"><button class="primary" onClick={actions.copyCode}>Copy code</button></div>
-      <div class="share-label">Load a code</div>
-      <textarea ref={paste} class="code" rows={3} placeholder="Paste a VLP1-… code here" spellcheck={false} />
-      <div class="share-row">
-        <button onClick={() => actions.loadCode(paste.current?.value ?? "")}>Load (replaces the current progression; Undo brings it back)</button>
-      </div>
-      <div class="inline-msg error">{st.shareError ?? ""}</div>
-    </div>
   );
 }
 
@@ -365,7 +342,7 @@ function Picker() {
         {DEGREES.map((d) => <option value={d.semis}>{d.label}</option>)}
       </select>
       <select value={pick.quality} onKeyDown={onKey} onChange={(e) => actions.setPick({ quality: e.currentTarget.value })} aria-label="Quality">
-        {PICKER_QUALITIES.map((q) => <option value={q.key}>{q.display || "maj"}</option>)}
+        {QUALITIES.map((q) => <option value={q.key}>{q.display || "maj"}</option>)}
       </select>
       of
       <select value={pick.of} onKeyDown={onKey} onChange={(e) => actions.setPick({ of: Number(e.currentTarget.value) })} aria-label="Of degree">

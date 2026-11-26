@@ -40,11 +40,11 @@ describe("history editing", () => {
     expect(s.steps[3].motion).toEqual([-1, -1, 0, -2]);
   });
   it("deletes the selected step and relinks motion", () => {
-    const s = S.deleteAtCursor(S.jump(progression(), 2))!;
+    const s = S.deleteAt(S.jump(progression(), 2), 2)!;
     expect(s.steps).toHaveLength(3);
     expect(s.cursor).toBe(1);
     expect(s.steps[2].motion).toEqual([-2, -1, -1, -2]);
-    expect(S.deleteAtCursor(S.newSession(C, "shell7", 4))).toBeNull();
+    expect(S.deleteAt(S.newSession(C, "shell7", 4), 0)).toBeNull();
   });
   it("cycles keys by fourths from home", () => {
     expect(S.keyCycle(C, "fourths").map((k) => k.tonic)).toEqual([0, 5, 10, 3, 8, 1, 6, 11, 4, 9, 2, 7]);
@@ -110,5 +110,19 @@ describe("keys", () => {
   });
   it("number keys pick candidates in next-chord mode", () => {
     expect(routeKey(ev("4"), { mode: "next", hasCandidates: true, helpOpen: false })).toEqual({ type: "pickCandidate", index: 3 });
+  });
+});
+
+describe("ear tuning", () => {
+  it("changes the live config, reports changes as code, and resets", async () => {
+    const { CONTROLS, setValue, resetAll, asCode, isChanged } = await import("../tuning");
+    const { WEIGHTS } = await import("./search");
+    const reg = CONTROLS.find((x) => x.id === "Cost.register")!;
+    setValue(reg, 3);
+    expect(WEIGHTS.register).toBe(3);
+    expect(asCode()).toContain("register: 3,");
+    resetAll();
+    expect(WEIGHTS.register).toBe(1);
+    expect(CONTROLS.some(isChanged)).toBe(false);
   });
 });

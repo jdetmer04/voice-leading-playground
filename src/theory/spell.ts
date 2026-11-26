@@ -123,6 +123,9 @@ export function noteName(m: Midi, k: Key, chord?: Map<PC, string>): string {
   return n + (Math.floor(m / 12) - 1);
 }
 
+// A PC's plain sharp or flat name ("C♯" / "D♭"), naturals as themselves.
+export const enharmonicName = (p: PC, sharps: boolean) => fmt(plainName(p, sharps));
+
 export function pcName(p: PC, k: Key, chord?: Map<PC, string>): string {
   return chord?.get(p) ?? spellInKey(p, k);
 }

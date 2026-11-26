@@ -12,6 +12,7 @@ import { parseChord } from "./theory/parse";
 import { keyName, spellInKey } from "./theory/spell";
 import * as S from "./theory/session";
 import { decodeSession, encodeSession } from "./theory/url";
+import { type Control, loadTuning, resetAll, setValue } from "./tuning";
 import type { ChordHint, Key, Session, Settings, StartType, Step, Voicing } from "./theory/types";
 
 export type Mode = "nudge" | "next";
@@ -50,7 +51,8 @@ type State = {
   flash: { seq: number; voices: number[] };
   playback: Playback | null;
   pick: Pick;
-  shareOpen: boolean;
+  panel: "share" | "tune" | null; // the one floating panel open under the top bar
+  tuneSeq: number; // bumps when a tuning value changes, so views re-read them
   shareError: string | null;
 };
 
@@ -110,7 +112,8 @@ export const useStore = create<State>(() => ({
   flash: { seq: 0, voices: [] },
   playback: null,
   pick: { degree: 2, quality: "m7", of: 0 },
-  shareOpen: false,
+  panel: null,
+  tuneSeq: 0,
   shareError: null,
 }));
 
@@ -123,8 +126,36 @@ function readCode(text: string): Session | null {
   return decodeSession(body.replace(/\s+/g, ""));
 }
 
+loadTuning();
+
 const get = useStore.getState;
 const set = useStore.setState;
+
+// Read the symbol in the Next chord box and voice it from the working chord.
+// Returns whether candidates are showing.
+function runSearch(index: number): boolean {
+  const { next, session } = get();
+  const r = parseChord(next.text);
+  if (!r.ok) {
+    set({ next: { ...EMPTY_NEXT, text: next.text, error: r.error } });
+    return false;
+  }
+  const c = r.chord;
+  const res = searchVoicings(working(), { root: c.root, quality: c.quality, bass: c.bass }, session.locks);
+  const symbol = c.rootName + c.quality.display + (c.bassName ? "/" + c.bassName : "");
+  let note: string | null = null;
+  if (res.lockConflict) {
+    const name = spellInKey(res.lockConflict.pc, session.home);
+    note = `${res.lockConflict.voice === "melody" ? "Melody" : "Bass"} note ${name} doesn't fit ${symbol} — showing unlocked voicings`;
+  }
+  if (!res.candidates.length) {
+    set({ next: { ...EMPTY_NEXT, text: next.text, error: "No voicing found in range — try adding a voice" } });
+    return false;
+  }
+  const hint: ChordHint = { root: c.root, quality: c.quality.key, bass: c.bass, rootName: c.rootName };
+  set({ mode: "next", next: { text: next.text, error: null, note, candidates: res.candidates, index: Math.min(index, res.candidates.length - 1), hint, symbol } });
+  return true;
+}
 
 // --- Derived views (also used by components) ---
 
@@ -164,11 +195,12 @@ function makeDraft(v: Voicing): Step | null {
   return S.makeStep(v, base.voicing, "nudge", session.home);
 }
 
-// Apply an edit: record undo, stop playback, sound the new working chord fresh.
-function apply(session: Session, draft: Step | null, opts: { sound?: boolean; message?: string | null } = {}) {
+// Apply a change: stop playback, record undo (unless it's only navigation),
+// sound the new working chord fresh.
+function apply(session: Session, draft: Step | null, opts: { sound?: boolean; message?: string | null; undoable?: boolean } = {}) {
   stopPlayback();
   const before = working();
-  snapshot();
+  if (opts.undoable !== false) snapshot();
   audio.allNotesOff();
   set({ session, draft, message: opts.message ?? null });
   const v = working();
@@ -184,13 +216,11 @@ function stopPlayback() {
 }
 
 function restore(snap: Snapshot) {
-  stopPlayback();
-  audio.allNotesOff();
-  set({ session: snap.session, draft: snap.draft, mode: "nudge", next: EMPTY_NEXT });
-  const v = working();
-  set((s) => ({ selected: Math.min(s.selected, v.length - 1), message: null }));
-  audio.play(v, false);
+  set({ mode: "nudge", next: EMPTY_NEXT });
+  apply(snap.session, snap.draft, { undoable: false });
 }
+
+const secondsPerChord = () => (BEATS_PER_CHORD * 60) / get().settings.tempo;
 
 export const actions = {
   async start() {
@@ -244,27 +274,20 @@ export const actions = {
     if (!get().draft) return;
     apply(get().session, null);
   },
-  deleteStep() {
-    const { session } = get();
-    const next = S.deleteAtCursor(session);
+  deleteStep(i = get().session.cursor) {
+    const { session, draft } = get();
+    const next = S.deleteAt(session, i);
     if (!next) {
       set({ message: "The only step can't be deleted — use Clear to start over" });
       return;
     }
-    apply(next, null, { message: `Deleted step ${session.cursor + 1}` });
-  },
-
-  deleteStepAt(i: number) {
-    const { session, draft } = get();
-    const next = S.deleteAt(session, i);
-    if (!next) return;
     // Deleting the step a draft was made from drops the draft too.
     apply(next, i === session.cursor ? null : draft, { message: `Deleted step ${i + 1}` });
   },
 
   // Esc in nudge mode: stop playback, else drop unsaved edits.
   escape() {
-    if (get().shareOpen) return actions.toggleShare(false);
+    if (get().panel) return actions.togglePanel(null);
     if (get().playback) return actions.togglePlay();
     actions.discardDraft();
   },
@@ -303,16 +326,8 @@ export const actions = {
       audio.play(working(), false);
       return;
     }
-    if (draft) apply(S.jump(session, target), null);
-    else {
-      stopPlayback();
-      const before = working();
-      set({ session: S.jump(session, target), message: null });
-      audio.allNotesOff();
-      audio.play(working(), false);
-      set((s) => ({ selected: Math.min(s.selected, working().length - 1) }));
-      flash(changed(before, working()));
-    }
+    // Only dropping a draft is worth an undo step; moving the selection isn't.
+    apply(S.jump(session, target), null, { undoable: !!draft });
   },
   stepBy(delta: number) {
     actions.jump(get().session.cursor + delta);
@@ -389,7 +404,7 @@ export const actions = {
     const { session, settings } = get();
     set({ playback: { session, step: 0, keyLabel: null }, message: null });
     audio.playSequence(session.steps.map((s) => s.voicing), {
-      secondsPer: (BEATS_PER_CHORD * 60) / settings.tempo,
+      secondsPer: secondsPerChord(),
       legato: settings.legato,
       loop: settings.loop,
       onStep: (i) => set((st) => (st.playback ? { playback: { ...st.playback, step: i } } : {})),
@@ -409,7 +424,7 @@ export const actions = {
     const show = (i: number) => ({ session: sessions[Math.floor(i / n)], step: i % n, keyLabel: keyName(keys[Math.floor(i / n)]) });
     set({ playback: show(0), message: null });
     audio.playSequence(flat, {
-      secondsPer: (BEATS_PER_CHORD * 60) / settings.tempo,
+      secondsPer: secondsPerChord(),
       legato: settings.legato,
       loop: settings.loop,
       fresh,
@@ -423,8 +438,8 @@ export const actions = {
     downloadMidi(session, settings.tempo, settings.legato);
     set({ message: "Saved voice-leading.mid (one bar per step)" });
   },
-  toggleShare(open = !get().shareOpen) {
-    set({ shareOpen: open, shareError: null });
+  togglePanel(panel: State["panel"]) {
+    set((s) => ({ panel: s.panel === panel ? null : panel, shareError: null }));
   },
   async copyCode() {
     try {
@@ -442,7 +457,21 @@ export const actions = {
     }
     actions.cancelNext();
     apply(s, null, { message: `Loaded ${s.steps.length} step${s.steps.length > 1 ? "s" : ""} in ${keyName(s.home)}` });
-    set({ shareOpen: false, shareError: null });
+    set({ panel: null, shareError: null });
+  },
+
+  // --- Ear tuning: values change in place; showing candidates re-rank silently ---
+  setTuning(x: Control, v: number) {
+    setValue(x, v);
+    actions.afterTuning();
+  },
+  resetTuning() {
+    resetAll();
+    actions.afterTuning();
+  },
+  afterTuning() {
+    set((s) => ({ tuneSeq: s.tuneSeq + 1 }));
+    if (get().next.candidates.length) runSearch(get().next.index);
   },
 
   // --- Home panel ---
@@ -466,7 +495,7 @@ export const actions = {
     stopPlayback();
     const steps = actions.cadenceFor(f);
     audio.playSequence([working(), ...steps.map((s) => s.voicing)], {
-      secondsPer: (BEATS_PER_CHORD * 60) / get().settings.tempo,
+      secondsPer: secondsPerChord(),
       legato: legato(),
       loop: false,
       onStep: () => {},
@@ -485,7 +514,7 @@ export const actions = {
     actions.cancelNext();
     apply(s, null, { sound: false, message: `Cadence into ${keyName(f.key)} added — home is still ${keyName(s.home)}` });
     audio.playSequence([start, ...steps.map((x) => x.voicing)], {
-      secondsPer: (BEATS_PER_CHORD * 60) / get().settings.tempo,
+      secondsPer: secondsPerChord(),
       legato: legato(),
       loop: false,
       onStep: () => {},
@@ -511,28 +540,8 @@ export const actions = {
   },
   submitNext() {
     stopPlayback();
-    const { next, session } = get();
-    if (!next.text.trim()) return;
-    const r = parseChord(next.text);
-    if (!r.ok) {
-      set({ next: { ...EMPTY_NEXT, text: next.text, error: r.error } });
-      return;
-    }
-    const c = r.chord;
-    const res = searchVoicings(working(), { root: c.root, quality: c.quality, bass: c.bass }, session.locks);
-    let note: string | null = null;
-    const symbol = c.rootName + c.quality.display + (c.bassName ? "/" + c.bassName : "");
-    if (res.lockConflict) {
-      const name = spellInKey(res.lockConflict.pc, session.home);
-      note = `${res.lockConflict.voice === "melody" ? "Melody" : "Bass"} note ${name} doesn't fit ${symbol} — showing unlocked voicings`;
-    }
-    if (!res.candidates.length) {
-      set({ next: { ...EMPTY_NEXT, text: next.text, error: "No voicing found in range — try adding a voice" } });
-      return;
-    }
-    const hint: ChordHint = { root: c.root, quality: c.quality.key, bass: c.bass, rootName: c.rootName };
-    set({ mode: "next", next: { text: next.text, error: null, note, candidates: res.candidates, index: 0, hint, symbol } });
-    audio.playTransition(working(), res.candidates[0].voicing, legato());
+    if (!get().next.text.trim()) return;
+    if (runSearch(0)) audio.playTransition(working(), get().next.candidates[0].voicing, legato());
   },
   pickCandidate(index: number) {
     const { next } = get();

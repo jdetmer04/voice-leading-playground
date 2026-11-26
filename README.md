@@ -18,13 +18,14 @@ npm run build
 
 ## Tuning the search by ear
 
-All weights live in `WEIGHTS` in `src/theory/search.ts`; smoothness thresholds in `SMOOTH`. In dev you can change them live from the browser console, e.g. `vlp.weights.register = 2` or `vlp.hands.maxSpan = 16`, then re-audition with Enter in the Next chord box.
+Click **Tune by ear** in the top bar to open sliders for the search cost weights, the smoothness label thresholds and the hand-span warning. Changes apply immediately. If Next chord candidates are showing, they re-rank on the spot, so you can audition the new order with ← → or 1–6. Your values are remembered in this browser. When they sound right, **Copy as code** gives you the changed values to paste over the defaults (`WEIGHTS`/`SMOOTH` in `src/theory/search.ts`, `HANDS` in `src/theory/hands.ts`).
 
 ## Layout
 
 - `src/theory/` — pure modules: quality table, parser, detector, spelling, Roman numerals, omissions + search, session ops (+ Vitest tests)
 - `src/audio/engine.ts` — Tone.js sampler/pad, legato diffing, outside React
 - `src/store.ts` — Zustand store and actions; `src/keys.ts` — keyboard map as a pure function
-- `src/ui/` — Preact chrome and the two canvases (keyboard, history)
+- `src/tuning.ts` — slider definitions over the live config objects, persisted in localStorage
+- `src/ui/` — Preact chrome (`panels.tsx`, floating `floating.tsx`) and the two canvases (keyboard, history)
 
 Piano samples: Salamander Grand Piano (Alexander Holm, CC-BY 3.0), via the Tone.js audio repo, self-hosted in `public/samples/`.

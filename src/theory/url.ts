@@ -2,6 +2,7 @@
 
 import { readingsFor } from "./detect";
 import { QUALITIES } from "./qualities";
+import { enharmonicName } from "./spell";
 import type { ChordHint, Session, Step } from "./types";
 
 const VERSION = 1;
@@ -12,14 +13,7 @@ const unb64 = (s: string) => Array.from(atob(s.replace(/-/g, "+").replace(/_/g, 
 
 // Root spelling flag: 0 = default, 1 = sharp, 2 = flat.
 const spellFlag = (h: ChordHint) => (h.rootName?.includes("♯") ? 1 : h.rootName?.includes("♭") ? 2 : 0);
-const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
-const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
-function rootNameFor(root: number, flag: number): string | undefined {
-  if (!flag) return undefined;
-  const natural = (root + (flag === 1 ? 11 : 1)) % 12;
-  const li = LETTER_PC.indexOf(natural);
-  return li < 0 ? undefined : LETTERS[li] + (flag === 1 ? "♯" : "♭");
-}
+const rootNameFor = (root: number, flag: number) => (flag ? enharmonicName(root, flag === 1) : undefined);
 
 export function encodeSession(s: Session): string {
   const bytes = [VERSION, s.home.tonic | (s.home.mode === "minor" ? 16 : 0) | (s.locks.top ? 32 : 0) | (s.locks.bass ? 64 : 0), s.cursor, s.steps.length];

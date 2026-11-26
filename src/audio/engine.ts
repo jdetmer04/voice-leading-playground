@@ -50,8 +50,6 @@ export async function init(): Promise<void> {
   ready = true;
 }
 
-export const isReady = () => ready;
-
 function attack(m: Midi, t = Tone.now()) {
   if (timbre === "piano") piano?.triggerAttack(freq(m), t, 0.62);
   else pad?.triggerAttack(freq(m), t, 0.7);

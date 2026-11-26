@@ -101,6 +101,8 @@ export const QUALITIES: Quality[] = DEFS.map(([key, display, family, spec, extra
 );
 
 const BY_KEY = new Map(QUALITIES.map((q) => [q.key, q]));
+// Qualities read through tonal (anything outside the curated table) are
+// cached here so readings can look them up by key like the curated ones.
 const CUSTOM = new Map<string, Quality>();
 
 export function registerCustom(q: Quality) {

@@ -189,7 +189,7 @@ export function History() {
                 <button class="col-x" style={{ left: `${8 + (i + 1) * COL - 20}px` }} title="Discard the draft (Esc)" aria-label="Discard draft" onClick={actions.discardDraft}>✕</button>
               ) : session.steps.length > 1 ? (
                 <button class="col-x" style={{ left: `${8 + (i + 1) * COL - 20}px` }} title={`Delete step ${i + 1 - (draft && i > cursor ? 1 : 0)}`}
-                  aria-label={`Delete step ${i + 1}`} onClick={() => actions.deleteStepAt(draft && i > cursor ? i - 1 : i)}>✕</button>
+                  aria-label={`Delete step ${i + 1}`} onClick={() => actions.deleteStep(draft && i > cursor ? i - 1 : i)}>✕</button>
               ) : null,
             )}
         </div>

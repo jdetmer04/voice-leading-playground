@@ -12,7 +12,6 @@ export const OF_DEGREES = [
   { label: "V", semis: 7 }, { label: "vi", semis: 9 }, { label: "vii", semis: 11 },
   { label: "♭III", semis: 3 }, { label: "♭VI", semis: 8 }, { label: "♭VII", semis: 10 },
 ];
-export const PICKER_QUALITIES = QUALITIES;
 
 export type Pick = { degree: number; quality: string; of: number }; // semis, quality key, semis
 
