@@ -119,7 +119,7 @@ let scheduledUntil = 0;
 // audio clock a little ahead so timing doesn't depend on timer jitter.
 export function playSequence(
   voicings: Voicing[],
-  opts: { secondsPer: number; legato: boolean; loop: boolean; fresh?: Set<number>; onStep: (i: number) => void; onEnd: () => void },
+  opts: { secondsPer: number; legato: boolean; loop: boolean; fresh?: Set<number>; holdLast?: boolean; onStep?: (i: number) => void; onEnd?: () => void },
 ) {
   allNotesOff();
   if (!ready || !voicings.length) return;
@@ -131,7 +131,8 @@ export function playSequence(
       if (i === voicings.length) {
         if (!opts.loop) {
           const endIn = (at - Tone.now()) * 1000;
-          timers.push(window.setTimeout(() => { allNotesOff(); opts.onEnd(); }, endIn));
+          // Auditions let the last chord ring; progression playback stops it on the beat.
+          timers.push(window.setTimeout(() => { if (!opts.holdLast) allNotesOff(); opts.onEnd?.(); }, endIn));
           return;
         }
         i = 0;
@@ -139,7 +140,7 @@ export function playSequence(
       const idx = i;
       sound(voicings[idx], opts.legato && idx > 0 && !opts.fresh?.has(idx), at);
       scheduledUntil = at;
-      timers.push(window.setTimeout(() => opts.onStep(idx), Math.max(0, (at - Tone.now()) * 1000)));
+      timers.push(window.setTimeout(() => opts.onStep?.(idx), Math.max(0, (at - Tone.now()) * 1000)));
       i++;
       at += opts.secondsPer;
     }

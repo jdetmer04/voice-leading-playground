@@ -71,6 +71,7 @@ const SETTINGS_KEY = "vlp.settings";
 const DEFAULT_SETTINGS: Settings = { timbre: "piano", legato: true, droneOn: false, droneVolume: 0.3, tempo: 80, loop: true, keyOrder: "fourths" };
 const BEATS_PER_CHORD = 2;
 const UNDO_LIMIT = 200;
+const AUDITION_GAP = 0.75; // seconds between chords when auditioning a move
 
 function loadSettings(): Settings {
   try {
@@ -302,6 +303,16 @@ export const actions = {
     flash(prev ? changed(prev.voicing, cur.voicing) : []);
   },
 
+  // Hear the selected step in place: the step before it, the working chord
+  // (the draft, if editing), then the step after it.
+  hearInContext() {
+    stopPlayback();
+    const { session } = get();
+    const around = [session.steps[session.cursor - 1]?.voicing, working(), session.steps[session.cursor + 1]?.voicing];
+    const seq = around.filter((v): v is Voicing => !!v);
+    audio.playSequence(seq, { secondsPer: AUDITION_GAP, legato: legato(), loop: false, holdLast: true });
+  },
+
   undo() {
     const { past, future, session, draft } = get();
     const snap = past.at(-1);
@@ -498,8 +509,7 @@ export const actions = {
       secondsPer: secondsPerChord(),
       legato: legato(),
       loop: false,
-      onStep: () => {},
-      onEnd: () => {},
+      holdLast: true,
     });
   },
   // One undo step removes the whole cadence (and the draft it started from).
@@ -517,8 +527,7 @@ export const actions = {
       secondsPer: secondsPerChord(),
       legato: legato(),
       loop: false,
-      onStep: () => {},
-      onEnd: () => {},
+      holdLast: true,
     });
   },
 

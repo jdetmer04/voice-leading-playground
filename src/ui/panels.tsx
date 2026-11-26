@@ -223,8 +223,17 @@ export function CurrentPanel() {
       <div class="draft-actions">
         {draft && !playback && (
           <>
-            <button class="primary" onClick={actions.addDraft}>Add as new step (Enter)</button>
-            <button onClick={actions.replaceWithDraft}>Replace step {session.cursor + 1} (Shift+Enter)</button>
+            <button title="Hear the edit after the selected step, as it would be added" onClick={actions.replay}>
+              ▶ {session.cursor + 1} → edit (Space)
+            </button>
+            {session.steps.length > 1 && (
+              <button title="Hear the edit in place of the selected step, between its neighbours" onClick={actions.hearInContext}>
+                ▶ {[session.cursor > 0 && `${session.cursor}`, "edit", session.cursor < session.steps.length - 1 && `${session.cursor + 2}`].filter(Boolean).join(" → ")} (Shift+Space)
+              </button>
+            )}
+            <span class="sep" />
+            <button class="primary" onClick={actions.addDraft}>Add as step {session.cursor + 2} (Enter)</button>
+            <button onClick={actions.replaceWithDraft}>Replace {session.cursor + 1} (Shift+Enter)</button>
             <button onClick={actions.discardDraft}>Discard (Esc)</button>
           </>
         )}
@@ -397,7 +406,7 @@ export function HintBar() {
   if (playback) hints = "P or Esc stop";
   else if (mode === "next")
     hints = next.candidates.length ? "← → or 1–6 audition candidates · Enter commit · Esc cancel · click the input to retype" : "Type a chord · Enter voice it · Esc back to nudge";
-  else if (draft) hints = `Enter add as new step · Shift+Enter replace step · Esc discard · ↑↓ keep moving voice ${selected + 1}`;
+  else if (draft) hints = `Space hear from step ${st.session.cursor + 1} · Shift+Space hear in place · Enter add · Shift+Enter replace · Esc discard`;
   else hints = `↑↓ move voice ${selected + 1} · Shift = whole step · ←→ steps · N next chord · F function picker · P play · D drone · ? all keys`;
   const lat = started ? latencyMs() : null;
   return (

@@ -5,6 +5,7 @@ export type KeyAction =
   | { type: "nudge"; delta: number }
   | { type: "openNext"; focus: "input" | "picker" }
   | { type: "replay" }
+  | { type: "hearInContext" }
   | { type: "play" }
   | { type: "drone" }
   | { type: "lockTop" }
@@ -50,7 +51,7 @@ export function routeKey(e: KeyEventLike, ctx: KeyContext): KeyAction | null {
     case "ArrowDown":
       return { type: "nudge", delta: e.shiftKey ? -2 : -1 };
     case " ":
-      return { type: "replay" };
+      return e.shiftKey ? { type: "hearInContext" } : { type: "replay" };
     case "Enter":
       return e.shiftKey ? { type: "replaceStep" } : { type: "addDraft" };
     case "Escape":

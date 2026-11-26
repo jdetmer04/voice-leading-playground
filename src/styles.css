@@ -131,7 +131,9 @@ kbd { background: var(--panel-hi); border: 1px solid var(--line); border-radius:
 .step-tag { font-size: 13px; color: var(--muted); }
 .big-key { font-size: 40px; font-weight: 600; color: var(--accent); margin-left: auto; }
 .hands { margin-left: 14px; font-size: 13px; color: #f2c46b; }
-.draft-actions { height: 30px; display: flex; gap: 8px; align-items: center; }
+.draft-actions { height: 62px; display: flex; flex-wrap: wrap; align-content: center; gap: 6px; align-items: center; white-space: nowrap; } /* room for two lines at narrow widths */
+.draft-actions button { font-size: 12px; padding: 2px 8px; }
+.draft-actions .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .chip-btn { padding: 1px 6px; font-size: 12px; }
 .chip-btn.on { background: var(--panel); border-color: var(--accent); color: var(--text); }
 .h-btn { margin-left: 14px; font-size: 11px; padding: 0 8px; text-transform: none; letter-spacing: 0; }

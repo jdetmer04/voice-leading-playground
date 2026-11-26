@@ -107,6 +107,8 @@ describe("keys", () => {
     expect(routeKey(ev("Enter"), ctx)).toEqual({ type: "addDraft" });
     expect(routeKey(ev("Enter", true), ctx)).toEqual({ type: "replaceStep" });
     expect(routeKey(ev("Delete"), ctx)).toEqual({ type: "deleteStep" });
+    expect(routeKey(ev(" "), ctx)).toEqual({ type: "replay" });
+    expect(routeKey(ev(" ", true), ctx)).toEqual({ type: "hearInContext" });
   });
   it("number keys pick candidates in next-chord mode", () => {
     expect(routeKey(ev("4"), { mode: "next", hasCandidates: true, helpOpen: false })).toEqual({ type: "pickCandidate", index: 3 });

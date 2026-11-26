@@ -39,6 +39,8 @@ function onKeyDown(e: KeyboardEvent) {
       return actions.openNext(a.focus);
     case "replay":
       return actions.replay();
+    case "hearInContext":
+      return actions.hearInContext();
     case "lockTop":
       return actions.toggleLock("top");
     case "lockBass":
@@ -103,7 +105,8 @@ const SHEET: [string, string, string][] = [
   ["Nudge", "Delete / Backspace", "Delete the selected step"],
   ["Nudge", "N", "Open Next chord (focus the symbol input)"],
   ["Nudge", "F", "Open Next chord with the function picker focused"],
-  ["Nudge", "Space", "Replay last transition"],
+  ["Nudge", "Space", "Replay the last move (with a draft: selected step → draft)"],
+  ["Nudge", "Shift + Space", "Hear the selected step (or draft) in place: step before → it → step after"],
   ["Nudge", "P", "Play / stop the progression"],
   ["Nudge", "D", "Toggle home drone"],
   ["Nudge", "L / B", "Toggle top-voice lock / bass lock"],
