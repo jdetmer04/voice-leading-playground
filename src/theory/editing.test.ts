@@ -4,6 +4,7 @@ import { Note } from "tonal";
 import { spanWarning } from "./hands";
 import { searchVoicings } from "./search";
 import { parseChord } from "./parse";
+import * as R from "./rhythm";
 import * as S from "./session";
 import { decodeSession, encodeSession } from "./url";
 import { sessionToMidi } from "../midi";
@@ -128,6 +129,20 @@ describe("url", () => {
     expect(d.cursor).toBe(s.cursor);
     expect(decodeSession("garbage!")).toBeNull();
   });
+  it("round-trips lengths, anticipations and the meter", () => {
+    let s = S.setRhythm(progression(), 2, { beats: 1.5, anticipate: 0.25 });
+    s = { ...S.setRhythm(s, 3, { beats: 8 }), meter: { num: 6, den: 8 } };
+    const d = decodeSession(encodeSession(s))!;
+    expect(d.steps.map((x) => [R.beatsOf(x), R.anticipationOf(x)])).toEqual(s.steps.map((x) => [R.beatsOf(x), R.anticipationOf(x)]));
+    expect(d.meter).toEqual({ num: 6, den: 8 });
+  });
+  it("reads version 1 codes at the default length", () => {
+    const v1 = btoa(String.fromCharCode(1, 0, 0, 1, 4, 36, 59, 64, 67)).replace(/=+$/, "");
+    const d = decodeSession(v1)!;
+    expect(d.steps[0].voicing).toEqual(m("C2", "B3", "E4", "G4"));
+    expect(R.beatsOf(d.steps[0])).toBe(R.DEFAULT_BEATS);
+    expect(d.meter).toEqual(R.DEFAULT_METER);
+  });
   it("puts crossed voices from older codes in order", () => {
     const s = S.newSession(C, "shell7", 4);
     const crossed = { ...s, steps: [{ ...s.steps[0], voicing: m("C2", "E4", "B3", "G4") }] };
@@ -135,14 +150,69 @@ describe("url", () => {
   });
 });
 
+describe("rhythm", () => {
+  it("steps lengths through the choices", () => {
+    expect(R.stepBeats(2, 1)).toBe(3);
+    expect(R.stepBeats(2, -1)).toBe(1.5);
+    expect(R.stepBeats(0.5, -1)).toBe(0.5);
+    expect(R.stepBeats(8, 1)).toBe(8);
+  });
+  it("lays out onsets, pulling anticipated steps early", () => {
+    const t = R.timeline([{ beats: 4 }, { beats: 2, anticipate: 0.5 }, { beats: 2 }, { beats: 4, anticipate: 0.25 }]);
+    expect(t.downbeats).toEqual([0, 4, 6, 8]);
+    expect(t.onsets).toEqual([0, 3.5, 6, 7.75]);
+    expect(t.length).toBe(12);
+    expect(t.pickup).toBe(0);
+  });
+  it("leaves the step before an anticipation at least a 16th, and picks up on repeats", () => {
+    const t = R.timeline([{ beats: 2, anticipate: 0.5 }, { beats: 0.5 }, { beats: 0.5, anticipate: 0.5 }]);
+    expect(t.onsets).toEqual([0, 2, 2.25]);
+    expect(t.pickup).toBe(0.25);
+    expect(R.timeline([{}, {}]).length).toBe(2 * R.DEFAULT_BEATS);
+  });
+  it("names positions in the meter's own unit", () => {
+    const four = { num: 4, den: 4 } as const;
+    expect(R.position(0, four)).toBe("1.1");
+    expect(R.position(5.5, four)).toBe("2.2&");
+    expect(R.position(4.5, { num: 6, den: 8 })).toBe("2.4");
+    expect(R.beatsText(1.5)).toBe("1½");
+    expect(R.beatsText(0.5)).toBe("½");
+  });
+  it("new steps take the selected step's length; replacing keeps the rhythm", () => {
+    let s = S.setRhythm(S.newSession(C, "shell7", 4), 0, { beats: 4, anticipate: 0.5 });
+    s = S.insertAfterCursor(s, S.makeStep(m("D2", "C4", "F4", "A4"), undefined, "target", C));
+    expect(s.steps[1].beats).toBe(4);
+    expect(s.steps[1].anticipate).toBeUndefined();
+    s = S.setRhythm(s, 1, { beats: 1, anticipate: 0.25 });
+    s = S.replaceAtCursor(s, S.makeStep(m("G2", "B3", "F4", "A4"), undefined, "nudge", C));
+    expect([s.steps[1].beats, s.steps[1].anticipate]).toEqual([1, 0.25]);
+    expect(S.pasted(s.steps[1], C).anticipate).toBe(0.25);
+  });
+});
+
 describe("midi", () => {
-  it("writes one bar per step and ties held voices with legato", () => {
-    const s = progression();
+  it("writes each step's length and ties held voices with legato", () => {
+    const s = progression(); // four steps at the default length
     const tied = new MidiFile(sessionToMidi(s, 80, true));
     const loose = new MidiFile(sessionToMidi(s, 80, false));
     expect(loose.tracks[0].notes).toHaveLength(16);
     expect(tied.tracks[0].notes.length).toBeLessThan(16);
-    expect(loose.duration).toBeCloseTo(4 * 3, 1);
+    expect(loose.duration).toBeCloseTo((4 * R.DEFAULT_BEATS * 60) / 80, 2);
+  });
+  it("starts anticipated steps early and writes the meter", () => {
+    let s = progression(); // Cmaj7 Dm7 C#7 Cmaj7; F4 is held from Dm7 into C#7
+    s = S.setRhythm(s, 0, { beats: 4 });
+    s = S.setRhythm(s, 1, { beats: 3 });
+    s = S.setRhythm(s, 2, { beats: 2, anticipate: 0.5 });
+    s = { ...s, meter: { num: 3, den: 4 } };
+    const f = new MidiFile(sessionToMidi(s, 60, false));
+    const starts = [...new Set(f.tracks[0].notes.map((n) => n.time))].sort((a, b) => a - b);
+    expect(starts).toEqual([0, 4, 6.5, 9]);
+    expect(f.duration).toBeCloseTo(11, 2);
+    expect(f.header.timeSignatures[0].timeSignature).toEqual([3, 4]);
+    // With legato, the held F4 is one note from Dm7 through the pushed C#7.
+    const f4 = new MidiFile(sessionToMidi(s, 60, true)).tracks[0].notes.filter((n) => n.midi === Note.midi("F4"));
+    expect(f4.map((n) => [n.time, n.duration])).toEqual([[4, 5]]);
   });
 });
 

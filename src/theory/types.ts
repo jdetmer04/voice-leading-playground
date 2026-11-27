@@ -44,15 +44,20 @@ export type Step = {
   motion: number[]; // per-voice semitone delta from previous step
   cost?: VoiceLeadCost;
   hint?: ChordHint;
+  beats?: number; // length in quarter-note beats; unset takes the step it's placed after
+  anticipate?: number; // beats early (0.5 = 8th, 0.25 = 16th), tied over
 };
 
 export type Locks = { top: boolean; bass: boolean };
+
+export type Meter = { num: number; den: 4 | 8 }; // display and MIDI only
 
 export type Session = {
   home: Key;
   steps: Step[];
   cursor: number;
   locks: Locks;
+  meter: Meter;
 };
 
 export type StartType = "shell7" | "triad";

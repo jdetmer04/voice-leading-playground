@@ -136,6 +136,10 @@ kbd { background: var(--panel-hi); border: 1px solid var(--line); border-radius:
 .draft-actions .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .chip-btn { padding: 1px 6px; font-size: 12px; }
 .chip-btn.on { background: var(--panel); border-color: var(--accent); color: var(--text); }
+.rhythm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; font-size: 13px; }
+.rhythm .seg { display: inline-flex; gap: 2px; }
+.rhythm .chip-btn { min-width: 26px; }
+.rhythm .push-label { margin-left: 10px; }
 .h-btn { margin-left: 14px; font-size: 11px; padding: 0 8px; text-transform: none; letter-spacing: 0; }
 .stack .arrows button { padding: 0 5px; }
 .stack .sel { width: 90px; }
@@ -154,10 +158,10 @@ kbd { background: var(--panel-hi); border: 1px solid var(--line); border-radius:
 .col-x { position: absolute; top: 3px; width: 17px; height: 17px; padding: 0; font-size: 10px; line-height: 1; border-radius: 4px; opacity: 0.55; background: var(--panel); }
 .col-x:hover { opacity: 1; border-color: var(--warn); color: var(--warn); }
 .history-inner.dragging canvas { cursor: grabbing; }
-.drag-src { position: absolute; top: 0; height: 108px; background: var(--bg); opacity: 0.6; pointer-events: none; }
-.drag-slot { position: absolute; top: 0; width: 3px; height: 108px; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.drag-src { position: absolute; top: 0; height: 124px; background: var(--bg); opacity: 0.6; pointer-events: none; }
+.drag-slot { position: absolute; top: 0; width: 3px; height: 124px; background: var(--accent); border-radius: 2px; pointer-events: none; }
 .drag-ghost {
-  position: absolute; top: 4px; height: 100px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  position: absolute; top: 4px; height: 116px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 19px;
   border: 1px solid var(--accent); border-radius: 5px; background: color-mix(in srgb, var(--panel-hi) 85%, transparent);
   font-size: 13px; font-weight: 600; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
 }

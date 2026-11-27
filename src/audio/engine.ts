@@ -115,34 +115,44 @@ export function playTransition(from: Voicing, to: Voicing, legato: boolean, gap 
 
 let scheduledUntil = 0;
 
-// Play voicings one after another, `secondsPer` apart, scheduled on the
-// audio clock a little ahead so timing doesn't depend on timer jitter.
+// When each chord of a pass starts and how long the pass lasts, in seconds.
+// On repeats the first chord comes `pickup` seconds early (an anticipation).
+export type Timing = { onsets: number[]; length: number; pickup?: number };
+
+export const evenly = (n: number, secondsPer: number): Timing => ({ onsets: Array.from({ length: n }, (_, i) => i * secondsPer), length: n * secondsPer });
+
+// Play voicings at their onsets, scheduled on the audio clock a little
+// ahead so timing doesn't depend on timer jitter.
 export function playSequence(
   voicings: Voicing[],
-  opts: { secondsPer: number; legato: boolean; loop: boolean; fresh?: Set<number>; holdLast?: boolean; onStep?: (i: number) => void; onEnd?: () => void },
+  opts: Timing & { legato: boolean; loop: boolean; fresh?: Set<number>; holdLast?: boolean; onStep?: (i: number) => void; onEnd?: () => void },
 ) {
   allNotesOff();
   if (!ready || !voicings.length) return;
   const AHEAD = 0.15;
+  const start = Tone.now() + 0.05;
   let i = 0;
-  let at = Tone.now() + 0.05;
+  let pass = 0;
+  const when = () => start + pass * opts.length + opts.onsets[i] - (i === 0 && pass > 0 ? (opts.pickup ?? 0) : 0);
   const tick = () => {
-    while (at < Tone.now() + AHEAD) {
+    for (;;) {
       if (i === voicings.length) {
         if (!opts.loop) {
-          const endIn = (at - Tone.now()) * 1000;
+          const endIn = (start + opts.length - Tone.now()) * 1000;
           // Auditions let the last chord ring; progression playback stops it on the beat.
           timers.push(window.setTimeout(() => { if (!opts.holdLast) allNotesOff(); opts.onEnd?.(); }, endIn));
           return;
         }
         i = 0;
+        pass++;
       }
+      const at = when();
+      if (at >= Tone.now() + AHEAD) break;
       const idx = i;
       sound(voicings[idx], opts.legato && idx > 0 && !opts.fresh?.has(idx), at);
       scheduledUntil = at;
       timers.push(window.setTimeout(() => opts.onStep?.(idx), Math.max(0, (at - Tone.now()) * 1000)));
       i++;
-      at += opts.secondsPer;
     }
     timers.push(window.setTimeout(tick, 40));
   };

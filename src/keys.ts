@@ -24,6 +24,8 @@ export type KeyAction =
   | { type: "copy" }
   | { type: "paste"; voiceLed: boolean }
   | { type: "duplicate" }
+  | { type: "beats"; delta: 1 | -1 }
+  | { type: "anticipate" }
   | { type: "commit" }
   | { type: "cancel" };
 
@@ -79,6 +81,10 @@ export function routeKey(e: KeyEventLike, ctx: KeyContext): KeyAction | null {
       return e.altKey ? { type: "moveStep", delta: 1 } : { type: "stepBy", delta: 1 };
     case "?":
       return { type: "help" };
+    case "[":
+      return { type: "beats", delta: -1 };
+    case "]":
+      return { type: "beats", delta: 1 };
   }
   switch (e.key.toLowerCase()) {
     case "n":
@@ -93,6 +99,8 @@ export function routeKey(e: KeyEventLike, ctx: KeyContext): KeyAction | null {
       return { type: "lockTop" };
     case "b":
       return { type: "lockBass" };
+    case "a":
+      return { type: "anticipate" };
   }
   return null;
 }

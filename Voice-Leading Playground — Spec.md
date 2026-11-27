@@ -115,7 +115,8 @@ v1 has eight parts: setup, nudging, next chord, the readout, the home panel, loc
    - Lock the top voice (harmonize under a held melody note) and lock the bass (pedal point). The search treats locked voices as fixed.
    - Transpose the whole progression to any key, or play it through all 12 keys (by fourths, chromatically, or in random order), with the current key shown large while it plays.
 7. **Sound.** Two timbres: sampled piano (default) and a soft sustained pad. Piano notes decay, so held voices fade; the pad makes long voice-leading chains easy to follow.
-8. **Transport and saving.** Replay the last transition, play the whole progression at a set tempo (one chord per beat-group, default 2 beats at 80 BPM), undo/redo, clear, export MIDI (one bar per step, via `@tonejs/midi`), and copy a link (the session is saved in the URL hash).
+8. **Rhythm.** Each step lasts a number of beats (quarter notes: ½, 1, 1½, 2, 3, 4, 6 or 8; default 2, and a new step takes the length of the step it follows). A step can be **pushed** an 8th or 16th early, tied over the beat; the step before it gives up that time (always keeping at least a 16th), and a push on step 1 is heard when the progression loops. A session meter (4/4, 3/4, 2/4, 5/4, 6/8, 12/8) is for display and MIDI only. Playback, All 12 keys and MIDI export follow the rhythm; auditions and cadence previews stay evenly spaced.
+9. **Transport and saving.** Replay the last transition, play the whole progression at a set tempo, undo/redo, clear, export MIDI (via `@tonejs/midi`), and copy a link (the session is saved in the URL hash).
 
 ### Keyboard map
 

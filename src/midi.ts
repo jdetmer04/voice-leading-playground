@@ -1,14 +1,19 @@
-// MIDI export: one bar per step; with legato, held voices tie across bars.
+// MIDI export: each step lasts its own number of beats, anticipated steps
+// start early, and with legato, held voices tie across steps.
 
 import { Midi } from "@tonejs/midi";
+import { timeline } from "./theory/rhythm";
 import type { Session } from "./theory/types";
 
 export function sessionToMidi(s: Session, tempo: number, legato: boolean): Uint8Array {
   const midi = new Midi();
   midi.header.setTempo(tempo);
+  midi.header.timeSignatures.push({ ticks: 0, timeSignature: [s.meter.num, s.meter.den] });
+  midi.header.update();
   const track = midi.addTrack();
   track.name = "Voice-leading";
-  const bar = (4 * 60) / tempo;
+  const spb = 60 / tempo;
+  const t = timeline(s.steps);
   const open = new Map<number, { midi: number; time: number; duration: number }>(); // voice -> note
   const flush = (voice: number) => {
     const n = open.get(voice);
@@ -16,14 +21,15 @@ export function sessionToMidi(s: Session, tempo: number, legato: boolean): Uint8
     open.delete(voice);
   };
   s.steps.forEach((st, i) => {
-    const time = i * bar;
+    const start = t.onsets[i] * spb;
+    const end = (t.onsets[i + 1] ?? t.length) * spb;
     for (const voice of [...open.keys()]) if (voice >= st.voicing.length) flush(voice);
     st.voicing.forEach((m, voice) => {
       const n = open.get(voice);
-      if (legato && n && n.midi === m) n.duration += bar;
+      if (legato && n && n.midi === m) n.duration = end - n.time;
       else {
         flush(voice);
-        open.set(voice, { midi: m, time, duration: bar });
+        open.set(voice, { midi: m, time: start, duration: end - start });
       }
     });
   });

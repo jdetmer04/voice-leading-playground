@@ -11,10 +11,11 @@ import { type Pick, pickSymbol } from "./theory/picker";
 import { parseChord } from "./theory/parse";
 import { quality } from "./theory/qualities";
 import { keyName, spellInKey } from "./theory/spell";
+import * as R from "./theory/rhythm";
 import * as S from "./theory/session";
 import { decodeSession, encodeSession } from "./theory/url";
 import { type Control, loadTuning, resetAll, setValue } from "./tuning";
-import type { ChordHint, Key, Session, Settings, StartType, Step, Voicing } from "./theory/types";
+import type { ChordHint, Key, Meter, Session, Settings, StartType, Step, Voicing } from "./theory/types";
 
 export type Mode = "nudge" | "next";
 
@@ -71,7 +72,6 @@ export const registerPicker = (f: (() => void) | null) => {
 
 const SETTINGS_KEY = "vlp.settings";
 const DEFAULT_SETTINGS: Settings = { timbre: "piano", legato: true, droneOn: false, droneVolume: 0.3, tempo: 80, loop: true, keyOrder: "fourths" };
-const BEATS_PER_CHORD = 2;
 const UNDO_LIMIT = 200;
 const AUDITION_GAP = 0.75; // seconds between chords when auditioning a move
 
@@ -224,7 +224,14 @@ function restore(snap: Snapshot) {
   apply(snap.session, snap.draft, { undoable: false });
 }
 
-const secondsPerChord = () => (BEATS_PER_CHORD * 60) / get().settings.tempo;
+// Cadence previews are auditions: evenly spaced at the default length.
+const cadenceTiming = (n: number) => audio.evenly(n, (R.DEFAULT_BEATS * 60) / get().settings.tempo);
+// Progression playback follows each step's length and anticipation.
+function rhythmTiming(steps: Step[]): audio.Timing {
+  const t = R.timeline(steps);
+  const spb = 60 / get().settings.tempo;
+  return { onsets: t.onsets.map((b) => b * spb), length: t.length * spb, pickup: t.pickup * spb };
+}
 
 export const actions = {
   async start() {
@@ -347,6 +354,35 @@ export const actions = {
     apply(S.insertAfterCursor(session, S.pasted(S.current(session), session.home)), null, { message: `Duplicated as step ${session.cursor + 2}` });
   },
 
+  // --- Rhythm: length and anticipation of the selected step; the meter is display-only ---
+  setBeats(beats: number) {
+    const { session, draft } = get();
+    if (beats === R.beatsOf(S.current(session))) return;
+    apply(S.setRhythm(session, session.cursor, { beats }), draft, { sound: false, message: `Step ${session.cursor + 1} lasts ${R.beatsText(beats)} beat${beats === 1 ? "" : "s"}` });
+  },
+  stepBeats(delta: 1 | -1) {
+    const b = R.beatsOf(S.current(get().session));
+    const next = R.stepBeats(b, delta);
+    if (next === b) return set({ message: delta > 0 ? `${R.beatsText(b)} beats is the longest` : "Half a beat is the shortest" });
+    actions.setBeats(next);
+  },
+  setAnticipation(a: number) {
+    const { session, draft } = get();
+    const anticipate = a || undefined;
+    if (anticipate === S.current(session).anticipate) return;
+    const where = session.cursor === 0 ? " (heard when the progression loops)" : "";
+    apply(S.setRhythm(session, session.cursor, { anticipate }), draft, {
+      sound: false,
+      message: anticipate ? `Step ${session.cursor + 1} pushed an ${R.anticipationName(a)} early${where}` : `Step ${session.cursor + 1} on the beat`,
+    });
+  },
+  cycleAnticipation() {
+    actions.setAnticipation(R.nextAnticipation(R.anticipationOf(S.current(get().session))));
+  },
+  setMeter(meter: Meter) {
+    apply({ ...get().session, meter }, get().draft, { sound: false });
+  },
+
   // Esc in nudge mode: stop playback, else drop unsaved edits.
   escape() {
     if (get().panel) return actions.togglePanel(null);
@@ -371,7 +407,7 @@ export const actions = {
     const { session } = get();
     const around = [session.steps[session.cursor - 1]?.voicing, working(), session.steps[session.cursor + 1]?.voicing];
     const seq = around.filter((v): v is Voicing => !!v);
-    audio.playSequence(seq, { secondsPer: AUDITION_GAP, legato: legato(), loop: false, holdLast: true });
+    audio.playSequence(seq, { ...audio.evenly(seq.length, AUDITION_GAP), legato: legato(), loop: false, holdLast: true });
   },
 
   undo() {
@@ -408,7 +444,7 @@ export const actions = {
   clear() {
     const { session, startType } = get();
     actions.cancelNext();
-    apply(S.newSession(session.home, startType, working().length, session.locks), null);
+    apply(S.newSession(session.home, startType, working().length, session.locks, session.meter), null);
   },
 
   toggleLock(which: "top" | "bass") {
@@ -421,7 +457,7 @@ export const actions = {
     const { session, startType } = get();
     const n = working().length + delta;
     if (session.steps.length === 1 && !get().draft) {
-      if (n >= S.MIN_VOICES && n <= S.MAX_VOICES) apply(S.newSession(session.home, startType, n, session.locks), null);
+      if (n >= S.MIN_VOICES && n <= S.MAX_VOICES) apply(S.newSession(session.home, startType, n, session.locks, session.meter), null);
       return;
     }
     const v = S.changeVoiceCount(working(), delta);
@@ -432,14 +468,14 @@ export const actions = {
     const { session } = get();
     set({ startType: t });
     const n = working().length;
-    if (session.steps.length === 1 && !get().draft) apply(S.newSession(session.home, t, n, session.locks), null);
+    if (session.steps.length === 1 && !get().draft) apply(S.newSession(session.home, t, n, session.locks, session.meter), null);
     else apply(session, makeDraft(S.startVoicing(session.home, t, n)));
   },
 
   requestHome(k: Key) {
     const { session, startType } = get();
     if (k.tonic === session.home.tonic && k.mode === session.home.mode) return;
-    if (session.steps.length === 1 && !get().draft) apply(S.newSession(k, startType, working().length, session.locks), null);
+    if (session.steps.length === 1 && !get().draft) apply(S.newSession(k, startType, working().length, session.locks, session.meter), null);
     else set({ pendingHome: k });
   },
   resolveHome(how: "transpose" | "reinterpret" | "cancel") {
@@ -476,7 +512,7 @@ export const actions = {
     const { session, settings } = get();
     set({ playback: { session, step: 0, keyLabel: null }, message: null });
     audio.playSequence(session.steps.map((s) => s.voicing), {
-      secondsPer: secondsPerChord(),
+      ...rhythmTiming(session.steps),
       legato: settings.legato,
       loop: settings.loop,
       onStep: (i) => set((st) => (st.playback ? { playback: { ...st.playback, step: i } } : {})),
@@ -496,7 +532,7 @@ export const actions = {
     const show = (i: number) => ({ session: sessions[Math.floor(i / n)], step: i % n, keyLabel: keyName(keys[Math.floor(i / n)]) });
     set({ playback: show(0), message: null });
     audio.playSequence(flat, {
-      secondsPer: secondsPerChord(),
+      ...rhythmTiming(sessions.flatMap((s) => s.steps)),
       legato: settings.legato,
       loop: settings.loop,
       fresh,
@@ -508,7 +544,7 @@ export const actions = {
   exportMidi() {
     const { session, settings } = get();
     downloadMidi(session, settings.tempo, settings.legato);
-    set({ message: "Saved voice-leading.mid (one bar per step)" });
+    set({ message: "Saved voice-leading.mid" });
   },
   togglePanel(panel: State["panel"]) {
     set((s) => ({ panel: s.panel === panel ? null : panel, shareError: null }));
@@ -567,7 +603,7 @@ export const actions = {
     stopPlayback();
     const steps = actions.cadenceFor(f);
     audio.playSequence([working(), ...steps.map((s) => s.voicing)], {
-      secondsPer: secondsPerChord(),
+      ...cadenceTiming(steps.length + 1),
       legato: legato(),
       loop: false,
       holdLast: true,
@@ -585,7 +621,7 @@ export const actions = {
     actions.cancelNext();
     apply(s, null, { sound: false, message: `Cadence into ${keyName(f.key)} added — home is still ${keyName(s.home)}` });
     audio.playSequence([start, ...steps.map((x) => x.voicing)], {
-      secondsPer: secondsPerChord(),
+      ...cadenceTiming(steps.length + 1),
       legato: legato(),
       loop: false,
       holdLast: true,

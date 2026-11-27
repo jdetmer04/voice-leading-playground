@@ -75,6 +75,10 @@ function onKeyDown(e: KeyboardEvent) {
       return a.voiceLed ? actions.pasteVoiceLed() : actions.pasteStep();
     case "duplicate":
       return actions.duplicateStep();
+    case "beats":
+      return actions.stepBeats(a.delta);
+    case "anticipate":
+      return actions.cycleAnticipation();
     case "commit":
       return actions.commitNext();
     case "cancel":
@@ -117,6 +121,8 @@ const SHEET: [string, string, string][] = [
   ["Nudge", "Ctrl+C / Ctrl+V", "Copy the selected step (or draft) / paste it after the selected step"],
   ["Nudge", "Ctrl+Shift+V", "Paste the copied chord, voice-led from the selected step"],
   ["Nudge", "Ctrl+D", "Duplicate the selected step"],
+  ["Nudge", "[ / ]", "Make the selected step shorter / longer (½ to 8 beats)"],
+  ["Nudge", "A", "Push the selected step early: off → 8th → 16th"],
   ["Nudge", "N", "Open Next chord (focus the symbol input)"],
   ["Nudge", "F", "Open Next chord with the function picker focused"],
   ["Nudge", "Space", "Replay the last move (with a draft: selected step → draft)"],

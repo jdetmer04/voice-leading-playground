@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useStore, actions, viewSession } from "../store";
+import * as R from "../theory/rhythm";
 import type { Step } from "../theory/types";
 import { VOICE_COLORS } from "./format";
 import type { Voicing } from "../theory/types";
@@ -88,6 +89,7 @@ export function Keyboard({ voicing, prev, flashVoices, flashSeq }: { voicing: Vo
 }
 
 const COL = 92;
+const HISTORY_H = 124;
 const DRAG_START_PX = 6;
 
 // A press on a history column; it becomes a drag once it moves a few pixels.
@@ -104,17 +106,18 @@ export function History() {
   // The unsaved draft is drawn as a dashed column right after the selected step.
   const cols: { step: Step; draft: boolean }[] = session.steps.map((step) => ({ step, draft: false }));
   if (draft) cols.splice(cursor + 1, 0, { step: draft, draft: true });
-  const sig = cols.map((c) => c.step.voicing.join() + c.step.readings[0]?.symbol + c.draft).join(";") + "@" + cursor;
+  const sig = cols.map((c) => c.step.voicing.join() + c.step.readings[0]?.symbol + c.draft + R.beatsOf(c.step) + R.anticipationOf(c.step)).join(";") + "@" + cursor + R.meterName(session.meter);
 
   useEffect(() => {
-    const height = 108;
+    const height = HISTORY_H;
+    const downbeats = R.timeline(session.steps).downbeats;
     const width = Math.max(wrap.current!.clientWidth, cols.length * COL + 16);
     const ctx = setup(ref.current!, width, height);
     const all = cols.flatMap((c) => c.step.voicing);
     const lo = Math.min(...all) - 1;
     const hi = Math.max(...all) + 1;
     const top = 8;
-    const bottom = height - 26;
+    const bottom = height - 40;
     const y = (m: number) => bottom - ((m - lo) / Math.max(1, hi - lo)) * (bottom - top);
     const x = (i: number) => 8 + i * COL + COL / 2;
     ctx.clearRect(0, 0, width, height);
@@ -154,11 +157,28 @@ export function History() {
       ctx.fillStyle = i === cursor ? css("--text") : css("--muted");
       ctx.font = `${i === cursor ? "600 " : cols[i].draft ? "italic " : ""}13px system-ui`;
       ctx.textAlign = "center";
-      ctx.fillText(cols[i].draft ? "draft (Enter)" : (cols[i].step.readings[0]?.symbol ?? "—"), x(i), height - 9);
+      ctx.fillText(cols[i].draft ? "draft (Enter)" : (cols[i].step.readings[0]?.symbol ?? "—"), x(i), height - 22);
       ctx.textAlign = "left";
       if (i > 0) {
         ctx.fillStyle = css("--muted");
-        ctx.fillText("→", 8 + i * COL - 5, height - 9);
+        ctx.fillText("→", 8 + i * COL - 5, height - 22);
+      }
+      // Rhythm: where the step falls in the bar, its push and its length.
+      if (!cols[i].draft) {
+        const si = draft && i > cursor ? i - 1 : i;
+        const st = cols[i].step;
+        ctx.font = "11px system-ui";
+        ctx.fillStyle = css("--muted");
+        ctx.fillText(R.position(downbeats[si], session.meter), 8 + i * COL + 7, height - 6);
+        ctx.textAlign = "right";
+        ctx.fillText(`${R.beatsText(R.beatsOf(st))}♩`, 8 + (i + 1) * COL - 7, height - 6);
+        const a = R.anticipationOf(st);
+        if (a) {
+          ctx.fillStyle = css("--accent");
+          ctx.textAlign = "center";
+          ctx.fillText(`↶${R.anticipationName(a)}`, x(i), height - 6);
+        }
+        ctx.textAlign = "left";
       }
     }
     const el = wrap.current!;

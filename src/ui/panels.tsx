@@ -6,6 +6,7 @@ import { actions, previousStep, registerChordInput, registerPicker, useStore, vi
 import { homeFunctions } from "../theory/functions";
 import { DEGREES, OF_DEGREES, pickLabel } from "../theory/picker";
 import { QUALITIES } from "../theory/qualities";
+import * as R from "../theory/rhythm";
 import * as S from "../theory/session";
 import { smoothness } from "../theory/search";
 import { keyName, noteName, tonicName } from "../theory/spell";
@@ -101,6 +102,12 @@ export function TopBar() {
             onChange={(e) => { const t = Number(e.currentTarget.value); if (t >= 30 && t <= 240) actions.setSettings({ tempo: t }); }} />
           <span class="sub"> BPM</span>
         </label>
+        <label title="For display and MIDI export; lengths are counted in beats">
+          Meter{" "}
+          <select value={R.meterName(session.meter)} onChange={blurAfter((v) => actions.setMeter(R.METERS.find((m) => R.meterName(m) === v)!))}>
+            {R.METERS.map((m) => <option value={R.meterName(m)}>{R.meterName(m)}</option>)}
+          </select>
+        </label>
         <label class="check">
           <input type="checkbox" checked={settings.loop} onChange={(e) => { actions.setSettings({ loop: e.currentTarget.checked }); e.currentTarget.blur(); }} />
           Loop
@@ -130,6 +137,37 @@ export function TopBar() {
       {st.panel === "share" && <SharePanel />}
       {st.panel === "tune" && <TunePanel />}
     </header>
+  );
+}
+
+// Length and anticipation of the selected step (a draft takes them when added).
+function Rhythm() {
+  const st = useStore();
+  const session = viewSession(st);
+  const step = session.steps[session.cursor];
+  const beats = R.beatsOf(step);
+  const ant = R.anticipationOf(step);
+  const off = !!st.playback;
+  return (
+    <div class="rhythm">
+      <span class="sub">Length</span>
+      <span class="seg">
+        {R.BEAT_CHOICES.map((b) => (
+          <button class={`chip-btn ${b === beats ? "on" : ""}`} disabled={off} title={`${R.beatsText(b)} beat${b === 1 ? "" : "s"} ([ / ])`}
+            onClick={() => actions.setBeats(b)}>{R.beatsText(b)}</button>
+        ))}
+      </span>
+      <span class="sub">beats · at {R.position(R.timeline(session.steps).downbeats[session.cursor], session.meter)}</span>
+      <span class="sub push-label">Push</span>
+      <span class="seg">
+        {R.ANTICIPATIONS.map((a) => (
+          <button class={`chip-btn ${a === ant ? "on" : ""}`} disabled={off} onClick={() => actions.setAnticipation(a)}
+            title={a ? `Sound this chord an ${R.anticipationName(a)} early, tied over the beat (A)${session.cursor === 0 ? " — on step 1, heard when looping" : ""}` : "On the beat (A)"}>
+            {R.anticipationName(a)}
+          </button>
+        ))}
+      </span>
+    </div>
   );
 }
 
@@ -178,6 +216,8 @@ export function CurrentPanel() {
           <HandWarning voicing={v} />
         </div>
       </div>
+
+      <Rhythm />
 
       <table class="stack">
         <thead>

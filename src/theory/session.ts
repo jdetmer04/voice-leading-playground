@@ -1,7 +1,8 @@
 // The session is a pure value; every edit returns a new session.
 
-import { type Key, type Locks, type PC, type Session, type Settings, type StartType, type Step, type Voicing, pc } from "./types";
+import { type Key, type Locks, type Meter, type PC, type Session, type Settings, type StartType, type Step, type Voicing, pc } from "./types";
 import { readingsFor } from "./detect";
+import { DEFAULT_METER, beatsOf } from "./rhythm";
 
 export const MIN_VOICES = 3;
 export const MAX_VOICES = 6;
@@ -31,8 +32,8 @@ export function makeStep(voicing: Voicing, prev: Voicing | undefined, source: St
   return { voicing, readings: readingsFor(voicing, home, extra.hint), source, motion: motionBetween(prev, voicing), ...extra };
 }
 
-export function newSession(home: Key, type: StartType, voices: number, locks: Locks = { top: false, bass: false }): Session {
-  return { home, steps: [makeStep(startVoicing(home, type, voices), undefined, "start", home)], cursor: 0, locks };
+export function newSession(home: Key, type: StartType, voices: number, locks: Locks = { top: false, bass: false }, meter: Meter = DEFAULT_METER): Session {
+  return { home, steps: [makeStep(startVoicing(home, type, voices), undefined, "start", home)], cursor: 0, locks, meter };
 }
 
 export const current = (s: Session) => s.steps[s.cursor];
@@ -45,13 +46,17 @@ function withMotion(steps: Step[]): Step[] {
 
 // Steps are added deliberately (Enter, or committing a next chord), right
 // after the selected step; nothing after it is discarded.
+// A new step without its own length takes the selected step's.
 export function insertAfterCursor(s: Session, step: Step): Session {
-  const steps = [...s.steps.slice(0, s.cursor + 1), step, ...s.steps.slice(s.cursor + 1)];
+  const placed = step.beats === undefined ? { ...step, beats: beatsOf(current(s)) } : step;
+  const steps = [...s.steps.slice(0, s.cursor + 1), placed, ...s.steps.slice(s.cursor + 1)];
   return { ...s, steps: withMotion(steps), cursor: s.cursor + 1 };
 }
 
+// Replacing a step's notes keeps its rhythm unless the new step brings its own.
 export function replaceAtCursor(s: Session, step: Step): Session {
-  const steps = s.steps.map((st, i) => (i === s.cursor ? step : st));
+  const { beats, anticipate } = current(s);
+  const steps = s.steps.map((st, i) => (i === s.cursor ? { beats, anticipate, ...step } : st));
   return { ...s, steps: withMotion(steps) };
 }
 
@@ -66,7 +71,11 @@ export function moveStep(s: Session, from: number, to: number): Session | null {
 
 // A copied step, re-read against the session it lands in (the home may have changed).
 export function pasted(step: Step, home: Key): Step {
-  return makeStep(step.voicing, undefined, step.source, home, { hint: step.hint, cost: step.cost });
+  return makeStep(step.voicing, undefined, step.source, home, { hint: step.hint, cost: step.cost, beats: step.beats, anticipate: step.anticipate });
+}
+
+export function setRhythm(s: Session, i: number, r: Pick<Step, "beats" | "anticipate">): Session {
+  return { ...s, steps: s.steps.map((st, j) => (j === i ? { ...st, ...r } : st)) };
 }
 
 export function deleteAt(s: Session, i: number): Session | null {
