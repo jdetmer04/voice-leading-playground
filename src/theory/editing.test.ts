@@ -178,6 +178,14 @@ describe("rhythm", () => {
     expect(R.beatsText(1.5)).toBe("1½");
     expect(R.beatsText(0.5)).toBe("½");
   });
+  it("clicks each beat of the meter, accenting bar starts", () => {
+    const at = (cs: { at: number; accent: boolean }[]) => cs.map((c) => (c.accent ? `${c.at}!` : `${c.at}`)).join(" ");
+    expect(at(R.clicks(6, { num: 4, den: 4 }))).toBe("0! 1 2 3 4! 5");
+    expect(at(R.clicks(7, { num: 3, den: 4 }))).toBe("0! 1 2 3! 4 5 6!");
+    expect(at(R.clicks(6, { num: 6, den: 8 }))).toBe("0! 1.5 3! 4.5");
+    expect(at(R.clicks(4, { num: 12, den: 8 }))).toBe("0! 1.5 3");
+    expect(R.clicks(5.5, { num: 4, den: 4 })).toHaveLength(6);
+  });
   it("new steps take the selected step's length; replacing keeps the rhythm", () => {
     let s = S.setRhythm(S.newSession(C, "shell7", 4), 0, { beats: 4, anticipate: 0.5 });
     s = S.insertAfterCursor(s, S.makeStep(m("D2", "C4", "F4", "A4"), undefined, "target", C));
@@ -235,6 +243,7 @@ describe("keys", () => {
     expect(routeKey({ ...ev("ArrowLeft"), altKey: true }, ctx)).toEqual({ type: "moveStep", delta: -1 });
     expect(routeKey(ev("ArrowRight"), ctx)).toEqual({ type: "stepBy", delta: 1 });
     expect(routeKey(mod("v"), { ...ctx, mode: "next" })).toBeNull();
+    expect(routeKey(ev("m"), ctx)).toEqual({ type: "metronome" });
   });
   it("number keys pick candidates in next-chord mode", () => {
     expect(routeKey(ev("4"), { mode: "next", hasCandidates: true, helpOpen: false })).toEqual({ type: "pickCandidate", index: 3 });

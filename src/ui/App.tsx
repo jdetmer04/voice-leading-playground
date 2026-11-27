@@ -79,6 +79,8 @@ function onKeyDown(e: KeyboardEvent) {
       return actions.stepBeats(a.delta);
     case "anticipate":
       return actions.cycleAnticipation();
+    case "metronome":
+      return actions.toggleMetronome();
     case "commit":
       return actions.commitNext();
     case "cancel":
@@ -129,6 +131,7 @@ const SHEET: [string, string, string][] = [
   ["Nudge", "Shift + Space", "Hear the selected step (or draft) in place: step before → it → step after"],
   ["Nudge", "P", "Play / stop the progression"],
   ["Nudge", "D", "Toggle home drone"],
+  ["Nudge", "M", "Toggle the metronome (clicks during playback, following tempo and meter)"],
   ["Nudge", "L / B", "Toggle top-voice lock / bass lock"],
   ["Nudge", "Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"],
   ["Nudge", "?", "Show this sheet"],

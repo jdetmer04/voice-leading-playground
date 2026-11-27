@@ -69,6 +69,7 @@ export type Settings = {
   droneVolume: number;
   tempo: number;
   loop: boolean;
+  metronome: boolean;
   keyOrder: "fourths" | "chromatic" | "random";
 };
 

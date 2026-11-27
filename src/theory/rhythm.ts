@@ -63,6 +63,16 @@ export function position(beat: number, m: Meter): string {
   return `${bar + 1}.${whole + 1}${units - whole > 1e-9 ? "&" : ""}`;
 }
 
+// Metronome clicks for one pass, in beats: each beat of the meter (dotted
+// quarters in compound x/8), the first of every bar accented.
+export function clicks(length: number, m: Meter): { at: number; accent: boolean }[] {
+  const pulse = m.den === 8 && m.num % 3 === 0 ? 1.5 : 4 / m.den;
+  const perBar = Math.round(beatsPerBar(m) / pulse);
+  const out: { at: number; accent: boolean }[] = [];
+  for (let i = 0; i * pulse < length - 1e-9; i++) out.push({ at: i * pulse, accent: i % perBar === 0 });
+  return out;
+}
+
 export function beatsText(b: number): string {
   const whole = Math.floor(b);
   return (whole ? String(whole) : "") + (b - whole ? "½" : "");

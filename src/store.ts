@@ -71,7 +71,7 @@ export const registerPicker = (f: (() => void) | null) => {
 };
 
 const SETTINGS_KEY = "vlp.settings";
-const DEFAULT_SETTINGS: Settings = { timbre: "piano", legato: true, droneOn: false, droneVolume: 0.3, tempo: 80, loop: true, keyOrder: "fourths" };
+const DEFAULT_SETTINGS: Settings = { timbre: "piano", legato: true, droneOn: false, droneVolume: 0.3, tempo: 80, loop: true, metronome: false, keyOrder: "fourths" };
 const UNDO_LIMIT = 200;
 const AUDITION_GAP = 0.75; // seconds between chords when auditioning a move
 
@@ -226,11 +226,14 @@ function restore(snap: Snapshot) {
 
 // Cadence previews are auditions: evenly spaced at the default length.
 const cadenceTiming = (n: number) => audio.evenly(n, (R.DEFAULT_BEATS * 60) / get().settings.tempo);
-// Progression playback follows each step's length and anticipation.
-function rhythmTiming(steps: Step[]): audio.Timing {
+// Progression playback follows each step's length and anticipation. The
+// metronome's bars restart with each pass (and each key in All 12 keys).
+function rhythmTiming(steps: Step[], meter: Meter, passes = 1): audio.Timing {
   const t = R.timeline(steps);
   const spb = 60 / get().settings.tempo;
-  return { onsets: t.onsets.map((b) => b * spb), length: t.length * spb, pickup: t.pickup * spb };
+  const one = R.clicks(t.length / passes, meter);
+  const clicks = Array.from({ length: passes }, (_, k) => one.map((c) => ({ at: (k * t.length) / passes + c.at, accent: c.accent }))).flat();
+  return { onsets: t.onsets.map((b) => b * spb), length: t.length * spb, pickup: t.pickup * spb, clicks: clicks.map((c) => ({ ...c, at: c.at * spb })) };
 }
 
 export const actions = {
@@ -240,6 +243,7 @@ export const actions = {
     try {
       await audio.init();
       audio.setTimbre(get().settings.timbre);
+      audio.setMetronome(get().settings.metronome);
       set({ started: true, loading: false });
       audio.play(working(), false);
     } catch (e) {
@@ -499,6 +503,7 @@ export const actions = {
     set({ settings });
     saveSettings(settings);
     if (p.timbre) audio.setTimbre(p.timbre);
+    if (p.metronome !== undefined) audio.setMetronome(p.metronome);
   },
 
   toggleHelp() {
@@ -512,7 +517,7 @@ export const actions = {
     const { session, settings } = get();
     set({ playback: { session, step: 0, keyLabel: null }, message: null });
     audio.playSequence(session.steps.map((s) => s.voicing), {
-      ...rhythmTiming(session.steps),
+      ...rhythmTiming(session.steps, session.meter),
       legato: settings.legato,
       loop: settings.loop,
       onStep: (i) => set((st) => (st.playback ? { playback: { ...st.playback, step: i } } : {})),
@@ -532,7 +537,7 @@ export const actions = {
     const show = (i: number) => ({ session: sessions[Math.floor(i / n)], step: i % n, keyLabel: keyName(keys[Math.floor(i / n)]) });
     set({ playback: show(0), message: null });
     audio.playSequence(flat, {
-      ...rhythmTiming(sessions.flatMap((s) => s.steps)),
+      ...rhythmTiming(sessions.flatMap((s) => s.steps), session.meter, sessions.length),
       legato: settings.legato,
       loop: settings.loop,
       fresh,
@@ -583,6 +588,11 @@ export const actions = {
   },
 
   // --- Home panel ---
+  toggleMetronome() {
+    const on = !get().settings.metronome;
+    actions.setSettings({ metronome: on });
+    set({ message: on ? "Metronome on — it clicks while the progression plays (P)" : "Metronome off" });
+  },
   toggleDrone() {
     actions.setSettings({ droneOn: !get().settings.droneOn });
   },

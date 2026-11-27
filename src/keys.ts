@@ -26,6 +26,7 @@ export type KeyAction =
   | { type: "duplicate" }
   | { type: "beats"; delta: 1 | -1 }
   | { type: "anticipate" }
+  | { type: "metronome" }
   | { type: "commit" }
   | { type: "cancel" };
 
@@ -101,6 +102,8 @@ export function routeKey(e: KeyEventLike, ctx: KeyContext): KeyAction | null {
       return { type: "lockBass" };
     case "a":
       return { type: "anticipate" };
+    case "m":
+      return { type: "metronome" };
   }
   return null;
 }

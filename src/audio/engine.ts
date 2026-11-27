@@ -9,6 +9,8 @@ type Timbre = "piano" | "pad";
 let piano: Tone.Sampler | null = null;
 let pad: Tone.PolySynth | null = null;
 let drone: Tone.PolySynth | null = null;
+let click: Tone.Synth | null = null;
+let clickOn = false;
 let droneVol: Tone.Volume | null = null;
 let droneNotes: Midi[] = [];
 let timbre: Timbre = "piano";
@@ -46,8 +48,19 @@ export async function init(): Promise<void> {
     oscillator: { type: "fatsine", count: 2, spread: 8 },
     envelope: { attack: 1.2, decay: 0, sustain: 1, release: 1.6 },
   }).connect(new Tone.Filter(700, "lowpass").connect(droneVol));
+  click = new Tone.Synth({
+    oscillator: { type: "square" },
+    envelope: { attack: 0.001, decay: 0.035, sustain: 0, release: 0.01 },
+  }).connect(new Tone.Filter(900, "highpass").toDestination());
+  click.volume.value = -20;
   await Tone.loaded();
   ready = true;
+}
+
+// The metronome only sounds during progression playback; toggling it
+// takes effect on the next click, so it can change mid-playback.
+export function setMetronome(on: boolean) {
+  clickOn = on;
 }
 
 function attack(m: Midi, t = Tone.now()) {
@@ -117,7 +130,9 @@ let scheduledUntil = 0;
 
 // When each chord of a pass starts and how long the pass lasts, in seconds.
 // On repeats the first chord comes `pickup` seconds early (an anticipation).
-export type Timing = { onsets: number[]; length: number; pickup?: number };
+// `clicks` are the metronome's times within a pass.
+export type Click = { at: number; accent: boolean };
+export type Timing = { onsets: number[]; length: number; pickup?: number; clicks?: Click[] };
 
 export const evenly = (n: number, secondsPer: number): Timing => ({ onsets: Array.from({ length: n }, (_, i) => i * secondsPer), length: n * secondsPer });
 
@@ -134,14 +149,31 @@ export function playSequence(
   let i = 0;
   let pass = 0;
   const when = () => start + pass * opts.length + opts.onsets[i] - (i === 0 && pass > 0 ? (opts.pickup ?? 0) : 0);
+  const clicks = opts.clicks ?? [];
+  let ci = 0;
+  let clickPass = 0;
+  let ended = false;
   const tick = () => {
-    for (;;) {
+    // Clicks run on their own grid; a one-shot pass stops them at its end.
+    while (clicks.length && (opts.loop || clickPass === 0)) {
+      if (ci === clicks.length) {
+        ci = 0;
+        clickPass++;
+        continue;
+      }
+      const at = start + clickPass * opts.length + clicks[ci].at;
+      if (at >= Tone.now() + AHEAD) break;
+      if (clickOn && at >= Tone.now()) click?.triggerAttackRelease(clicks[ci].accent ? 1760 : 1320, 0.03, at, clicks[ci].accent ? 1 : 0.6);
+      ci++;
+    }
+    while (!ended) {
       if (i === voicings.length) {
         if (!opts.loop) {
           const endIn = (start + opts.length - Tone.now()) * 1000;
           // Auditions let the last chord ring; progression playback stops it on the beat.
           timers.push(window.setTimeout(() => { if (!opts.holdLast) allNotesOff(); opts.onEnd?.(); }, endIn));
-          return;
+          ended = true;
+          break;
         }
         i = 0;
         pass++;
@@ -154,6 +186,8 @@ export function playSequence(
       timers.push(window.setTimeout(() => opts.onStep?.(idx), Math.max(0, (at - Tone.now()) * 1000)));
       i++;
     }
+    // After a one-shot pass's last chord, keep going until its clicks are scheduled.
+    if (ended && (!clicks.length || clickPass > 0)) return;
     timers.push(window.setTimeout(tick, 40));
   };
   tick();

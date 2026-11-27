@@ -108,6 +108,8 @@ export function TopBar() {
             {R.METERS.map((m) => <option value={R.meterName(m)}>{R.meterName(m)}</option>)}
           </select>
         </label>
+        <button class={settings.metronome ? "on" : ""} onClick={(e) => { actions.toggleMetronome(); e.currentTarget.blur(); }}
+          title="Click on each beat during playback, accenting each bar (M)">Metronome (M)</button>
         <label class="check">
           <input type="checkbox" checked={settings.loop} onChange={(e) => { actions.setSettings({ loop: e.currentTarget.checked }); e.currentTarget.blur(); }} />
           Loop
