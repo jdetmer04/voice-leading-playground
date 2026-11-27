@@ -25,11 +25,31 @@ describe("history editing", () => {
   it("nudging produces a voicing, not a step", () => {
     const s = S.newSession(C, "shell7", 4);
     const v = S.nudgeVoicing(S.current(s).voicing, 3, 2, s.locks);
-    expect(v).toEqual(m("C2", "B3", "E4", "A4"));
+    expect(v).toEqual({ voicing: m("C2", "B3", "E4", "A4"), voice: 3 });
     expect(s.steps).toHaveLength(1);
   });
   it("respects locks", () => {
     expect(S.nudgeVoicing(m("C2", "B3", "E4", "G4"), 3, 1, { top: true, bass: false })).toBeNull();
+  });
+  const free = { top: false, bass: false };
+  it("swaps voices that cross, and the moved note keeps the selection", () => {
+    // Top E4 down past C4 to B3: C4 becomes the top voice.
+    expect(S.nudgeVoicing(m("C2", "G3", "C4", "E4"), 3, -5, free)).toEqual({ voicing: m("C2", "G3", "B3", "C4"), voice: 2 });
+    // Bass up past the voice above it.
+    expect(S.nudgeVoicing(m("C3", "D3", "G3", "B3"), 0, 2, free)).toEqual({ voicing: m("D3", "D3", "G3", "B3"), voice: 0 });
+    expect(S.nudgeVoicing(m("C3", "D3", "G3", "B3"), 0, 3, free)).toEqual({ voicing: m("D3", "D#3", "G3", "B3"), voice: 1 });
+    // A whole step can pass a voice a half step away.
+    expect(S.nudgeVoicing(m("C2", "E4", "F4", "A4"), 1, 2, free)).toEqual({ voicing: m("C2", "F4", "F#4", "A4"), voice: 2 });
+  });
+  it("doesn't swap at a unison", () => {
+    expect(S.nudgeVoicing(m("C2", "E4", "F4", "A4"), 1, 1, free)).toEqual({ voicing: m("C2", "F4", "F4", "A4"), voice: 1 });
+    expect(S.nudgeVoicing(m("C2", "E4", "F4", "A4"), 2, -1, free)).toEqual({ voicing: m("C2", "E4", "E4", "A4"), voice: 2 });
+  });
+  it("can't cross a locked top or bass", () => {
+    const lockedTop = { top: true, bass: false };
+    expect(S.nudgeVoicing(m("C2", "E4", "G4", "A4"), 2, 2, lockedTop)).toEqual({ voicing: m("C2", "E4", "A4", "A4"), voice: 2 });
+    expect(S.nudgeVoicing(m("C2", "E4", "A4", "A4"), 2, 1, lockedTop)).toBeNull();
+    expect(S.nudgeVoicing(m("C3", "D3", "G3", "B3"), 1, -2, { top: false, bass: true })).toEqual({ voicing: m("C3", "C3", "G3", "B3"), voice: 1 });
   });
   it("inserts after the selected step without discarding later ones, and recomputes motion", () => {
     let s = S.jump(progression(), 1);
@@ -87,6 +107,11 @@ describe("url", () => {
     expect(d.steps.at(-1)!.readings[0].symbol).toBe("B♭/C");
     expect(d.cursor).toBe(s.cursor);
     expect(decodeSession("garbage!")).toBeNull();
+  });
+  it("puts crossed voices from older codes in order", () => {
+    const s = S.newSession(C, "shell7", 4);
+    const crossed = { ...s, steps: [{ ...s.steps[0], voicing: m("C2", "E4", "B3", "G4") }] };
+    expect(decodeSession(encodeSession(crossed))!.steps[0].voicing).toEqual(m("C2", "B3", "E4", "G4"));
   });
 });
 

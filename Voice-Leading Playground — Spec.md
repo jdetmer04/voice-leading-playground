@@ -98,7 +98,7 @@ v1 has eight parts: setup, nudging, next chord, the readout, the home panel, loc
 2. **Nudge.** Select a voice and move it by a half step or a whole step. Each nudge creates a new step and plays it.
    - Locked voices can't be nudged; their arrows are disabled and the hint bar says why.
    - **Legato playback (default on):** voices that didn't move keep sounding; only moved voices retrigger. This is what makes voice leading audible.
-   - Voices keep their identity. Crossing is allowed but marked in the voice stack and the history.
+   - Voices are register slots, always in ascending order. A voice nudged past a neighbour swaps places with it (the selection follows the moved note); unisons don't swap, and no voice can cross a locked bass or top.
 3. **Next chord.** Type a chord symbol (`F#m7b5`, `Db13sus`, `G7alt`, `Bb/C`) or use the function picker. The app shows up to 3 candidate voicings from the current chord, each with a smoothness label. ←/→ cycles through them and plays each transition; Enter commits; Esc cancels.
    - **Function picker:** degree (I–VII with ♭/♯) × quality × "of" (home, or another degree for applied chords). Examples: iiø of vi, V9sus4 of IV, ♭II7 of I. The resulting symbol appears in the input, spelled in the current key, so the picker also teaches the symbol.
    - When tones were omitted to fit the voice count, the candidate says so ("5 omitted").

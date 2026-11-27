@@ -248,16 +248,25 @@ export const actions = {
     const { session } = get();
     const v = working();
     if (voice >= v.length) return;
-    const next = S.nudgeVoicing(v, voice, delta, session.locks);
-    if (!next) {
-      const locked = (voice === 0 && session.locks.bass) || (voice === v.length - 1 && session.locks.top);
-      set({ message: locked ? `Voice ${voice + 1} is locked — press ${voice === 0 ? "B" : "L"} to unlock` : "That's the edge of the keyboard" });
+    const moved = S.nudgeVoicing(v, voice, delta, session.locks);
+    if (!moved) {
+      const top = v.length - 1;
+      const locked = (voice === 0 && session.locks.bass) || (voice === top && session.locks.top);
+      const edge = v[voice] + delta < 21 || v[voice] + delta > 108;
+      const blocker = delta > 0 ? "top" : "bass";
+      set({
+        message: locked ? `Voice ${voice + 1} is locked — press ${voice === 0 ? "B" : "L"} to unlock`
+          : edge ? "That's the edge of the keyboard"
+          : `Can't cross the locked ${blocker} — press ${blocker === "top" ? "L" : "B"} to unlock`,
+      });
       return;
     }
+    // The selection follows the moved note into its new slot.
+    const next = moved.voicing;
     snapshot();
-    set({ draft: makeDraft(next), selected: voice, message: null });
+    set({ draft: makeDraft(next), selected: moved.voice, message: null });
     audio.play(next, legato());
-    flash([voice]);
+    flash(changed(v, next));
   },
 
   addDraft() {

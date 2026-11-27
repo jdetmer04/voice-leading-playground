@@ -189,7 +189,6 @@ export function CurrentPanel() {
             const isTop = i === v.length - 1;
             const isBass = i === 0;
             const locked = (isTop && session.locks.top) || (isBass && session.locks.bass);
-            const crossed = (i > 0 && v[i] <= v[i - 1]) || (i < v.length - 1 && v[i] >= v[i + 1]);
             const d = motion[i] ?? 0;
             return (
               <tr class={`voice ${i === selected ? "selected" : ""}`} onClick={() => actions.select(i)}>
@@ -204,7 +203,7 @@ export function CurrentPanel() {
                   {nudgeBtn(i, -1, "▼", locked)}
                   {nudgeBtn(i, -2, "▼▼", locked)}
                 </td>
-                <td class="sel">{i === selected ? "◀ selected" : crossed ? <span class="warn">× crossed</span> : ""}</td>
+                <td class="sel">{i === selected ? "◀ selected" : ""}</td>
                 <td class="degree">{best?.degrees[i] ?? ""}</td>
                 <td class="motion">{prev ? (d === 0 ? <span class="held">0 held</span> : motionText(d)) : ""}</td>
                 <td class="lock">

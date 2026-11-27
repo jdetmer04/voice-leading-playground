@@ -63,12 +63,19 @@ export function deleteAt(s: Session, i: number): Session | null {
 }
 
 
-export function nudgeVoicing(v: Voicing, voice: number, delta: number, locks: Locks): Voicing | null {
+// Voices are register slots: a note moved past a neighbour swaps places with
+// it, so the voicing stays in ascending order. Unisons don't swap. A note
+// can't cross a locked bass or top. Returns the moved note's new slot.
+export function nudgeVoicing(v: Voicing, voice: number, delta: number, locks: Locks): { voicing: Voicing; voice: number } | null {
   const top = v.length - 1;
   if ((voice === 0 && locks.bass) || (voice === top && locks.top)) return null;
-  const next = v.slice();
-  next[voice] = Math.max(21, Math.min(108, next[voice] + delta));
-  return next[voice] === v[voice] ? null : next;
+  let p = Math.max(21, Math.min(108, v[voice] + delta));
+  if (locks.top) p = Math.min(p, v[top]);
+  if (locks.bass) p = Math.max(p, v[0]);
+  if (p === v[voice]) return null;
+  const rest = v.filter((_, i) => i !== voice);
+  const at = rest.filter((m) => (delta > 0 ? m < p : m <= p)).length;
+  return { voicing: [...rest.slice(0, at), p, ...rest.slice(at)], voice: at };
 }
 
 // Add a voice doubling the nearest sounding tone above the top, or drop the top voice.

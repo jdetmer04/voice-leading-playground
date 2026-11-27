@@ -41,7 +41,8 @@ export function decodeSession(code: string): Session | null {
       const head = b[i++];
       const voices = head & 7;
       if (voices < 3 || voices > 6) return null;
-      const voicing = b.slice(i, i + voices);
+      // Older codes may hold crossed voices; voices are now kept in ascending order.
+      const voicing = b.slice(i, i + voices).sort((x, y) => x - y);
       i += voices;
       let hint: ChordHint | undefined;
       if (head & 8) {

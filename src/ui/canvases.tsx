@@ -144,12 +144,6 @@ export function History() {
         ctx.beginPath();
         ctx.arc(x(i), y(v[vi]), 2.5, 0, Math.PI * 2);
         ctx.fill();
-        // Voice crossing marker
-        if (vi > 0 && v[vi] <= v[vi - 1]) {
-          ctx.fillStyle = css("--warn");
-          ctx.font = "bold 11px system-ui";
-          ctx.fillText("×", x(i) + 5, y(v[vi]) + 4);
-        }
       }
       ctx.globalAlpha = 1;
       ctx.fillStyle = i === cursor ? css("--text") : css("--muted");

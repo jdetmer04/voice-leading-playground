@@ -4,6 +4,7 @@ Spec: `Voice-Leading Playground — Spec.md`. All seven v1 stages are built. The
 
 Changes from the spec after use:
 - Nudges edit an unsaved **draft**. Enter adds it after the selected step, Shift+Enter replaces the selected step and Esc discards it. Any step can be deleted with its ✕ (or Del for the selected one). Undo/redo restore whole snapshots.
+- Voices no longer cross: a voice nudged past a neighbour swaps places with it, and the selection follows the moved note. Unisons don't swap; locked voices can't be crossed.
 - Whole-step ▲▲ ▼▼ buttons (Shift-click on ▲ ▼ also works).
 - Next chord offers up to 6 candidates (1–6 picks one) and flags voicings that are wide for two hands (✋). Tune this with `HANDS` in `src/theory/hands.ts`.
 - **Save / load code** replaces Copy link, so saved progressions don't depend on the page's address. The URL hash still keeps the progression across reloads.
