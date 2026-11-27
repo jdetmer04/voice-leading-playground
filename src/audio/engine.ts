@@ -57,10 +57,46 @@ export async function init(): Promise<void> {
   ready = true;
 }
 
-// The metronome only sounds during progression playback; toggling it
-// takes effect on the next click, so it can change mid-playback.
+// Whether clicks sound; it takes effect on the next click, so it can
+// change mid-playback.
 export function setMetronome(on: boolean) {
   clickOn = on;
+}
+
+const AHEAD = 0.15; // how far ahead sequences and clicks are scheduled
+
+function sendClick(c: Click, at: number) {
+  if (clickOn && at >= Tone.now()) click?.triggerAttackRelease(c.accent ? 1760 : 1320, 0.03, at, c.accent ? 1 : 0.6);
+}
+
+// The free-running metronome: one bar of clicks, repeated until stopped.
+// It keeps its own timer, so auditions and allNotesOff leave it running.
+let freeTimer = 0;
+export function runClicks(bar: Click[], length: number) {
+  stopClicks();
+  if (!ready || !bar.length) return;
+  const start = Tone.now() + 0.05;
+  let ci = 0;
+  let pass = 0;
+  const tick = () => {
+    for (;;) {
+      if (ci === bar.length) {
+        ci = 0;
+        pass++;
+      }
+      const at = start + pass * length + bar[ci].at;
+      if (at >= Tone.now() + AHEAD) break;
+      sendClick(bar[ci], at);
+      ci++;
+    }
+    freeTimer = window.setTimeout(tick, 40);
+  };
+  tick();
+}
+
+export function stopClicks() {
+  clearTimeout(freeTimer);
+  freeTimer = 0;
 }
 
 function attack(m: Midi, t = Tone.now()) {
@@ -144,7 +180,6 @@ export function playSequence(
 ) {
   allNotesOff();
   if (!ready || !voicings.length) return;
-  const AHEAD = 0.15;
   const start = Tone.now() + 0.05;
   let i = 0;
   let pass = 0;
@@ -163,7 +198,7 @@ export function playSequence(
       }
       const at = start + clickPass * opts.length + clicks[ci].at;
       if (at >= Tone.now() + AHEAD) break;
-      if (clickOn && at >= Tone.now()) click?.triggerAttackRelease(clicks[ci].accent ? 1760 : 1320, 0.03, at, clicks[ci].accent ? 1 : 0.6);
+      sendClick(clicks[ci], at);
       ci++;
     }
     while (!ended) {

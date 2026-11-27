@@ -115,7 +115,7 @@ v1 has eight parts: setup, nudging, next chord, the readout, the home panel, loc
    - Lock the top voice (harmonize under a held melody note) and lock the bass (pedal point). The search treats locked voices as fixed.
    - Transpose the whole progression to any key, or play it through all 12 keys (by fourths, chromatically, or in random order), with the current key shown large while it plays.
 7. **Sound.** Two timbres: sampled piano (default) and a soft sustained pad. Piano notes decay, so held voices fade; the pad makes long voice-leading chains easy to follow.
-8. **Rhythm.** Each step lasts a number of beats (quarter notes: ½, 1, 1½, 2, 3, 4, 6 or 8; default 2, and a new step takes the length of the step it follows). A step can be **pushed** an 8th or 16th early, tied over the beat; the step before it gives up that time (always keeping at least a 16th), and a push on step 1 is heard when the progression loops. A session meter (4/4, 3/4, 2/4, 5/4, 6/8, 12/8) is for display, MIDI and the metronome. The **metronome** (M, off by default, remembered per browser) clicks each beat during progression playback (dotted quarters in compound meters), accenting the first of each bar; bars restart with each pass of the loop. Playback, All 12 keys and MIDI export follow the rhythm; auditions and cadence previews stay evenly spaced.
+8. **Rhythm.** Each step lasts a number of beats (quarter notes: ½, 1, 1½, 2, 3, 4, 6 or 8; default 2, and a new step takes the length of the step it follows). A step can be **pushed** an 8th or 16th early, tied over the beat; the step before it gives up that time (always keeping at least a 16th), and a push on step 1 is heard when the progression loops. A session meter (4/4, 3/4, 2/4, 5/4, 6/8, 12/8) is for display, MIDI and the metronome. The **metronome** (M, off by default, remembered per browser) clicks each beat (dotted quarters in compound meters), accenting the first of each bar. It runs on its own, so you can click through steps against it; Play restarts it from the top of the progression, and its bars restart with each pass of the loop. Playback, All 12 keys and MIDI export follow the rhythm; auditions and cadence previews stay evenly spaced.
 9. **Transport and saving.** Replay the last transition, play the whole progression at a set tempo, undo/redo, clear, export MIDI (via `@tonejs/midi`), and copy a link (the session is saved in the URL hash).
 
 ### Keyboard map
@@ -130,6 +130,11 @@ v1 has eight parts: setup, nudging, next chord, the readout, the home panel, loc
 | Nudge | Space | Replay last transition |
 | Nudge | P | Play / stop the whole progression |
 | Nudge | D | Toggle home drone |
+| Nudge | M | Toggle the metronome |
+| Nudge | [ / ] | Make the selected step shorter / longer |
+| Nudge | A | Push the selected step early: off → 8th → 16th |
+| Nudge | Alt + ← / → | Move the selected step earlier / later (or drag it in the history) |
+| Nudge | Ctrl+C / Ctrl+V / Ctrl+Shift+V / Ctrl+D | Copy / paste / paste voice-led / duplicate the selected step |
 | Nudge | L / B | Toggle top-voice lock / bass lock |
 | Nudge | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Nudge | ? | Show the shortcut sheet |

@@ -109,7 +109,7 @@ export function TopBar() {
           </select>
         </label>
         <button class={settings.metronome ? "on" : ""} onClick={(e) => { actions.toggleMetronome(); e.currentTarget.blur(); }}
-          title="Click on each beat during playback, accenting each bar (M)">Metronome (M)</button>
+          title="Click each beat, accenting each bar; it runs on its own and restarts from the top when the progression plays (M)">Metronome (M)</button>
         <label class="check">
           <input type="checkbox" checked={settings.loop} onChange={(e) => { actions.setSettings({ loop: e.currentTarget.checked }); e.currentTarget.blur(); }} />
           Loop

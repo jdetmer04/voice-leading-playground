@@ -34,7 +34,8 @@ export function Keyboard({ voicing, prev, flashVoices, flashSeq }: { voicing: Vo
 
   useEffect(() => {
     const draw = (glow: boolean) => {
-      const ctx = setup(ref.current!, width, height);
+      if (!ref.current) return; // the flash timer can outlive the canvas (e.g. on hot reload)
+      const ctx = setup(ref.current, width, height);
       const keyX = (m: number) => {
         const wi = whites.findIndex((w) => w >= m);
         return BLACK.has(m % 12) ? wi * W - 4.5 : wi * W;
@@ -247,7 +248,7 @@ export function History() {
         History <span class="sub">click a step to select and hear it · drag to reorder · ✕ deletes it · {session.steps.length} step{session.steps.length > 1 ? "s" : ""}</span>
       </h2>
       <div class="history-scroll" ref={wrap}>
-        <div class={`history-inner ${drag ? "dragging" : ""}`}>
+        <div class={`history-inner ${drag ? "dragging" : ""}`} style={{ "--history-h": `${HISTORY_H}px` }}>
           <canvas ref={ref} onClick={onClick} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
             onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag(false)} />
           {drag && (

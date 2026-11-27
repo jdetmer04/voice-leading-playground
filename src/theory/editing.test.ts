@@ -195,6 +195,9 @@ describe("rhythm", () => {
     s = S.replaceAtCursor(s, S.makeStep(m("G2", "B3", "F4", "A4"), undefined, "nudge", C));
     expect([s.steps[1].beats, s.steps[1].anticipate]).toEqual([1, 0.25]);
     expect(S.pasted(s.steps[1], C).anticipate).toBe(0.25);
+    // A replacement that says nothing about rhythm (even explicitly) keeps it.
+    const blank = S.makeStep(m("G2", "B3", "F4", "G4"), undefined, "nudge", C, { beats: undefined, anticipate: undefined });
+    expect([S.replaceAtCursor(s, blank).steps[1].beats, S.replaceAtCursor(s, blank).steps[1].anticipate]).toEqual([1, 0.25]);
   });
 });
 

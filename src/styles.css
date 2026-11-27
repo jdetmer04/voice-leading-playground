@@ -158,10 +158,10 @@ kbd { background: var(--panel-hi); border: 1px solid var(--line); border-radius:
 .col-x { position: absolute; top: 3px; width: 17px; height: 17px; padding: 0; font-size: 10px; line-height: 1; border-radius: 4px; opacity: 0.55; background: var(--panel); }
 .col-x:hover { opacity: 1; border-color: var(--warn); color: var(--warn); }
 .history-inner.dragging canvas { cursor: grabbing; }
-.drag-src { position: absolute; top: 0; height: 124px; background: var(--bg); opacity: 0.6; pointer-events: none; }
-.drag-slot { position: absolute; top: 0; width: 3px; height: 124px; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.drag-src { position: absolute; top: 0; height: var(--history-h); background: var(--bg); opacity: 0.6; pointer-events: none; }
+.drag-slot { position: absolute; top: 0; width: 3px; height: var(--history-h); background: var(--accent); border-radius: 2px; pointer-events: none; }
 .drag-ghost {
-  position: absolute; top: 4px; height: 116px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 19px;
+  position: absolute; top: 4px; height: calc(var(--history-h) - 8px); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 19px;
   border: 1px solid var(--accent); border-radius: 5px; background: color-mix(in srgb, var(--panel-hi) 85%, transparent);
   font-size: 13px; font-weight: 600; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
 }

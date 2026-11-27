@@ -55,8 +55,9 @@ export function insertAfterCursor(s: Session, step: Step): Session {
 
 // Replacing a step's notes keeps its rhythm unless the new step brings its own.
 export function replaceAtCursor(s: Session, step: Step): Session {
-  const { beats, anticipate } = current(s);
-  const steps = s.steps.map((st, i) => (i === s.cursor ? { beats, anticipate, ...step } : st));
+  const old = current(s);
+  const placed = { ...step, beats: step.beats ?? old.beats, anticipate: step.beats === undefined ? old.anticipate : step.anticipate };
+  const steps = s.steps.map((st, i) => (i === s.cursor ? placed : st));
   return { ...s, steps: withMotion(steps) };
 }
 

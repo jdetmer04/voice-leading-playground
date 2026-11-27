@@ -500,10 +500,12 @@ export const actions = {
 
   setSettings(p: Partial<Settings>) {
     const settings = { ...get().settings, ...p };
+    // Before set(): the free-running metronome starts from a store subscription
+    // and must not schedule its first click while still switched off.
+    if (p.metronome !== undefined) audio.setMetronome(p.metronome);
     set({ settings });
     saveSettings(settings);
     if (p.timbre) audio.setTimbre(p.timbre);
-    if (p.metronome !== undefined) audio.setMetronome(p.metronome);
   },
 
   toggleHelp() {
@@ -591,7 +593,7 @@ export const actions = {
   toggleMetronome() {
     const on = !get().settings.metronome;
     actions.setSettings({ metronome: on });
-    set({ message: on ? "Metronome on — it clicks while the progression plays (P)" : "Metronome off" });
+    set({ message: on ? "Metronome on — Play (P) restarts it from the top of the progression" : "Metronome off" });
   },
   toggleDrone() {
     actions.setSettings({ droneOn: !get().settings.droneOn });
@@ -694,6 +696,20 @@ export const actions = {
 useStore.subscribe((st) => {
   const home = st.playback?.session.home ?? st.session.home;
   audio.updateDrone(st.started && st.settings.droneOn, home.tonic, st.settings.droneVolume);
+});
+
+// The metronome runs freely whenever it's on and the progression isn't
+// playing (playback brings its own clicks, from the top). It restarts on
+// the downbeat when the tempo or meter changes.
+const metronomeKey = (st: State) =>
+  st.started && st.settings.metronome && !st.playback ? `${st.settings.tempo}:${R.meterName(st.session.meter)}` : null;
+useStore.subscribe((st, prev) => {
+  const key = metronomeKey(st);
+  if (key === metronomeKey(prev)) return;
+  if (!key) return audio.stopClicks();
+  const spb = 60 / st.settings.tempo;
+  const bar = R.beatsPerBar(st.session.meter);
+  audio.runClicks(R.clicks(bar, st.session.meter).map((c) => ({ at: c.at * spb, accent: c.accent })), bar * spb);
 });
 
 // Keep the progression in the URL hash so a reload or a shared link restores it.
