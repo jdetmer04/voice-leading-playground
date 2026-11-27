@@ -66,6 +66,26 @@ describe("history editing", () => {
     expect(s.steps[2].motion).toEqual([-2, -1, -1, -2]);
     expect(S.deleteAt(S.newSession(C, "shell7", 4), 0)).toBeNull();
   });
+  it("moves a step, relinking motion, and the selection follows it", () => {
+    const s = progression(); // Cmaj7 Dm7 C#7 Cmaj7
+    const later = S.moveStep(s, 1, 3)!;
+    expect(later.steps.map((x) => x.voicing)).toEqual([s.steps[0], s.steps[2], s.steps[3], s.steps[1]].map((x) => x.voicing));
+    expect(later.cursor).toBe(3);
+    expect(later.steps[1].motion).toEqual([1, 0, 1, 1]);
+    expect(later.steps[3].motion).toEqual([2, 1, 1, 2]);
+    const earlier = S.moveStep(s, 3, 0)!;
+    expect(earlier.steps[0].voicing).toEqual(s.steps[3].voicing);
+    expect(earlier.steps[0].motion).toEqual([0, 0, 0, 0]);
+    expect(earlier.cursor).toBe(0);
+    expect(S.moveStep(s, 1, 1)).toBeNull();
+    expect(S.moveStep(s, 0, 4)).toBeNull();
+  });
+  it("re-reads a pasted step against the current home", () => {
+    const st = progression().steps[1];
+    const p = S.pasted(st, { tonic: 2, mode: "minor" });
+    expect(p.voicing).toEqual(st.voicing);
+    expect(p.readings[0].romanInHome).toBe("i7");
+  });
   it("cycles keys by fourths from home", () => {
     expect(S.keyCycle(C, "fourths").map((k) => k.tonic)).toEqual([0, 5, 10, 3, 8, 1, 6, 11, 4, 9, 2, 7]);
     const r = S.keyCycle(C, "random").map((k) => k.tonic);
@@ -134,6 +154,17 @@ describe("keys", () => {
     expect(routeKey(ev("Delete"), ctx)).toEqual({ type: "deleteStep" });
     expect(routeKey(ev(" "), ctx)).toEqual({ type: "replay" });
     expect(routeKey(ev(" ", true), ctx)).toEqual({ type: "hearInContext" });
+  });
+  it("copy, paste, duplicate and move-step keys work in nudge mode only", () => {
+    const ctx = { mode: "nudge" as const, hasCandidates: false, helpOpen: false };
+    const mod = (key: string, shiftKey = false) => ({ ...ev(key, shiftKey), ctrlKey: true });
+    expect(routeKey(mod("c"), ctx)).toEqual({ type: "copy" });
+    expect(routeKey(mod("v"), ctx)).toEqual({ type: "paste", voiceLed: false });
+    expect(routeKey(mod("V", true), ctx)).toEqual({ type: "paste", voiceLed: true });
+    expect(routeKey(mod("d"), ctx)).toEqual({ type: "duplicate" });
+    expect(routeKey({ ...ev("ArrowLeft"), altKey: true }, ctx)).toEqual({ type: "moveStep", delta: -1 });
+    expect(routeKey(ev("ArrowRight"), ctx)).toEqual({ type: "stepBy", delta: 1 });
+    expect(routeKey(mod("v"), { ...ctx, mode: "next" })).toBeNull();
   });
   it("number keys pick candidates in next-chord mode", () => {
     expect(routeKey(ev("4"), { mode: "next", hasCandidates: true, helpOpen: false })).toEqual({ type: "pickCandidate", index: 3 });

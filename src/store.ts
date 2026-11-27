@@ -9,6 +9,7 @@ import { HANDS } from "./theory/hands";
 import { type HomeFunction, cadenceTargets } from "./theory/functions";
 import { type Pick, pickSymbol } from "./theory/picker";
 import { parseChord } from "./theory/parse";
+import { quality } from "./theory/qualities";
 import { keyName, spellInKey } from "./theory/spell";
 import * as S from "./theory/session";
 import { decodeSession, encodeSession } from "./theory/url";
@@ -36,6 +37,7 @@ type Snapshot = { session: Session; draft: Step | null };
 type State = {
   session: Session;
   draft: Step | null; // edits to the selected step not yet added to the history
+  clipboard: Step | null; // a copied step (in-app, not the system clipboard)
   past: Snapshot[];
   future: Snapshot[];
   startType: StartType;
@@ -98,6 +100,7 @@ const fromHash = () => (location.hash.length > 1 ? decodeSession(location.hash.s
 export const useStore = create<State>(() => ({
   session: fromHash() ?? S.newSession(HOME, "shell7", 4),
   draft: null,
+  clipboard: null,
   past: [],
   future: [],
   startType: "shell7",
@@ -293,6 +296,55 @@ export const actions = {
     }
     // Deleting the step a draft was made from drops the draft too.
     apply(next, i === session.cursor ? null : draft, { message: `Deleted step ${i + 1}` });
+  },
+
+  // --- Reordering and copy/paste. These refuse while a draft is open, so
+  // an unsaved edit is never dropped or left pointing at the wrong step. ---
+  blockedByDraft(what: string): boolean {
+    if (!get().draft) return false;
+    set({ message: `Add (Enter) or discard (Esc) the edit before ${what}` });
+    return true;
+  },
+  moveStep(from: number, to: number) {
+    if (actions.blockedByDraft("moving steps")) return;
+    const next = S.moveStep(get().session, from, to);
+    if (next) apply(next, null, { message: `Moved step ${from + 1} to ${to + 1}` });
+  },
+  moveSelected(delta: number) {
+    const { cursor } = get().session;
+    actions.moveStep(cursor, cursor + delta);
+  },
+  // Copies what the readout shows: the draft while editing, else the selected step.
+  copyStep() {
+    const step = workingStep(get());
+    set({ clipboard: step, message: `Copied ${step.readings[0]?.symbol ?? "the chord"} — Ctrl+V pastes it, Ctrl+Shift+V voice-leads it` });
+  },
+  // Exact paste: the same notes, after the selected step.
+  pasteStep() {
+    const { clipboard, session } = get();
+    if (!clipboard) return set({ message: "Nothing copied yet — Ctrl+C copies the selected step" });
+    if (actions.blockedByDraft("pasting")) return;
+    apply(S.insertAfterCursor(session, S.pasted(clipboard, session.home)), null, { message: `Pasted as step ${session.cursor + 2}` });
+  },
+  // Voice-led paste: the same chord, voiced smoothly from the selected step.
+  pasteVoiceLed() {
+    const { clipboard, session } = get();
+    if (!clipboard) return set({ message: "Nothing copied yet — Ctrl+C copies the selected step" });
+    if (actions.blockedByDraft("pasting")) return;
+    const r = clipboard.readings[0];
+    const hint: ChordHint | undefined = clipboard.hint ?? (r && { root: r.root, quality: r.quality, bass: r.bass, rootName: r.rootName });
+    const q = hint && quality(hint.quality);
+    const from = S.current(session).voicing;
+    const c = q && searchVoicings(from, { root: hint.root, quality: q, bass: hint.bass }, session.locks).candidates[0];
+    if (!c) return set({ message: "Couldn't voice-lead that chord — Ctrl+V pastes the exact notes" });
+    const step = S.makeStep(c.voicing, from, "target", session.home, { cost: c.cost, hint });
+    apply(S.insertAfterCursor(session, step), null, { sound: false, message: `Pasted ${step.readings[0]?.symbol ?? ""}, voice-led, as step ${session.cursor + 2}` });
+    audio.playTransition(from, c.voicing, legato());
+  },
+  duplicateStep() {
+    if (actions.blockedByDraft("duplicating")) return;
+    const { session } = get();
+    apply(S.insertAfterCursor(session, S.pasted(S.current(session), session.home)), null, { message: `Duplicated as step ${session.cursor + 2}` });
   },
 
   // Esc in nudge mode: stop playback, else drop unsaved edits.

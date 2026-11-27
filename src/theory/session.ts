@@ -55,6 +55,20 @@ export function replaceAtCursor(s: Session, step: Step): Session {
   return { ...s, steps: withMotion(steps) };
 }
 
+// Move step `from` so it ends up at index `to`; the selection follows it.
+export function moveStep(s: Session, from: number, to: number): Session | null {
+  const n = s.steps.length;
+  if (from === to || from < 0 || to < 0 || from >= n || to >= n) return null;
+  const steps = s.steps.filter((_, i) => i !== from);
+  steps.splice(to, 0, s.steps[from]);
+  return { ...s, steps: withMotion(steps), cursor: to };
+}
+
+// A copied step, re-read against the session it lands in (the home may have changed).
+export function pasted(step: Step, home: Key): Step {
+  return makeStep(step.voicing, undefined, step.source, home, { hint: step.hint, cost: step.cost });
+}
+
 export function deleteAt(s: Session, i: number): Session | null {
   if (s.steps.length <= 1 || i < 0 || i >= s.steps.length) return null;
   const steps = s.steps.filter((_, j) => j !== i);

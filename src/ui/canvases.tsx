@@ -1,6 +1,6 @@
 // Canvas 2D views, redrawn on change only.
 
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useStore, actions, viewSession } from "../store";
 import type { Step } from "../theory/types";
 import { VOICE_COLORS } from "./format";
@@ -88,6 +88,11 @@ export function Keyboard({ voicing, prev, flashVoices, flashSeq }: { voicing: Vo
 }
 
 const COL = 92;
+const DRAG_START_PX = 6;
+
+// A press on a history column; it becomes a drag once it moves a few pixels.
+type Press = { from: number; x0: number; active: boolean };
+type Drag = { from: number; x: number; slot: number }; // slot: gap index 0..n
 
 export function History() {
   const st = useStore();
@@ -161,23 +166,80 @@ export function History() {
     if (cx < el.scrollLeft || cx + COL * 2 > el.scrollLeft + el.clientWidth) el.scrollLeft = cx - el.clientWidth / 2;
   }, [sig]);
 
+  const press = useRef<Press | null>(null);
+  const suppressClick = useRef(false);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const localX = (e: MouseEvent) => e.clientX - ref.current!.getBoundingClientRect().left;
+  const colAt = (e: MouseEvent) => Math.floor((localX(e) - 8) / COL);
+
   const onClick = (e: MouseEvent) => {
+    if (suppressClick.current) return void (suppressClick.current = false);
     if (st.playback) return;
-    const rect = ref.current!.getBoundingClientRect();
-    const i = Math.floor((e.clientX - rect.left - 8) / COL);
+    const i = colAt(e);
     if (i < 0 || i >= cols.length || cols[i].draft) return;
     actions.jump(draft && i > cursor ? i - 1 : i);
   };
 
+  // Drag a column to reorder. Not while a draft is open (it says why instead).
+  const onPointerDown = (e: PointerEvent) => {
+    suppressClick.current = false;
+    if (st.playback || e.button !== 0 || session.steps.length < 2) return;
+    const i = colAt(e);
+    if (i < 0 || i >= cols.length || cols[i].draft) return;
+    press.current = { from: draft && i > cursor ? i - 1 : i, x0: e.clientX, active: false };
+    ref.current!.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const p = press.current;
+    if (!p) return;
+    if (!p.active) {
+      if (Math.abs(e.clientX - p.x0) < DRAG_START_PX) return;
+      if (actions.blockedByDraft("moving steps")) {
+        press.current = null;
+        suppressClick.current = true;
+        return;
+      }
+      p.active = true;
+    }
+    // Scroll the strip when dragging near its edges.
+    const el = wrap.current!;
+    const r = el.getBoundingClientRect();
+    if (e.clientX < r.left + 30) el.scrollLeft -= 12;
+    else if (e.clientX > r.right - 30) el.scrollLeft += 12;
+    const x = localX(e);
+    setDrag({ from: p.from, x, slot: Math.max(0, Math.min(session.steps.length, Math.round((x - 8) / COL))) });
+  };
+  const endDrag = (commit: boolean) => {
+    const p = press.current;
+    press.current = null;
+    setDrag(null);
+    if (!p?.active) return;
+    suppressClick.current = true;
+    if (!commit || !drag) return;
+    const to = drag.slot > p.from ? drag.slot - 1 : drag.slot;
+    if (to !== p.from) actions.moveStep(p.from, to);
+  };
+  const moves = drag && drag.slot !== drag.from && drag.slot !== drag.from + 1;
+
   return (
     <section class="history">
       <h2>
-        History <span class="sub">click a step to select and hear it · ✕ deletes it · {session.steps.length} step{session.steps.length > 1 ? "s" : ""}</span>
+        History <span class="sub">click a step to select and hear it · drag to reorder · ✕ deletes it · {session.steps.length} step{session.steps.length > 1 ? "s" : ""}</span>
       </h2>
       <div class="history-scroll" ref={wrap}>
-        <div class="history-inner">
-          <canvas ref={ref} onClick={onClick} />
-          {!st.playback &&
+        <div class={`history-inner ${drag ? "dragging" : ""}`}>
+          <canvas ref={ref} onClick={onClick} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+            onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag(false)} />
+          {drag && (
+            <>
+              <div class="drag-src" style={{ left: `${8 + drag.from * COL}px`, width: `${COL}px` }} />
+              <div class="drag-ghost" style={{ left: `${drag.x - COL / 2}px`, width: `${COL}px` }}>
+                {session.steps[drag.from].readings[0]?.symbol ?? "—"}
+              </div>
+              {moves && <div class="drag-slot" style={{ left: `${8 + drag.slot * COL - 1}px` }} />}
+            </>
+          )}
+          {!st.playback && !drag &&
             cols.map((c, i) =>
               c.draft ? (
                 <button class="col-x" style={{ left: `${8 + (i + 1) * COL - 20}px` }} title="Discard the draft (Esc)" aria-label="Discard draft" onClick={actions.discardDraft}>✕</button>

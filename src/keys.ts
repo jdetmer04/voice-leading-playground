@@ -20,10 +20,14 @@ export type KeyAction =
   | { type: "escape" }
   | { type: "deleteStep" }
   | { type: "stepBy"; delta: number }
+  | { type: "moveStep"; delta: number }
+  | { type: "copy" }
+  | { type: "paste"; voiceLed: boolean }
+  | { type: "duplicate" }
   | { type: "commit" }
   | { type: "cancel" };
 
-export type KeyEventLike = { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; inInput: boolean; repeat: boolean };
+export type KeyEventLike = { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey?: boolean; inInput: boolean; repeat: boolean };
 export type KeyContext = { mode: "nudge" | "next"; hasCandidates: boolean; helpOpen: boolean };
 
 export function routeKey(e: KeyEventLike, ctx: KeyContext): KeyAction | null {
@@ -32,6 +36,16 @@ export function routeKey(e: KeyEventLike, ctx: KeyContext): KeyAction | null {
   if (e.inInput) return e.key === "Escape" ? { type: "cancel" } : null;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === "z") return e.shiftKey ? { type: "redo" } : { type: "undo" };
+  if (mod && ctx.mode === "nudge") {
+    switch (e.key.toLowerCase()) {
+      case "c":
+        return { type: "copy" };
+      case "v":
+        return { type: "paste", voiceLed: e.shiftKey };
+      case "d":
+        return { type: "duplicate" };
+    }
+  }
   if (mod) return null;
 
   if (ctx.mode === "next") {
@@ -60,9 +74,9 @@ export function routeKey(e: KeyEventLike, ctx: KeyContext): KeyAction | null {
     case "Backspace":
       return { type: "deleteStep" };
     case "ArrowLeft":
-      return { type: "stepBy", delta: -1 };
+      return e.altKey ? { type: "moveStep", delta: -1 } : { type: "stepBy", delta: -1 };
     case "ArrowRight":
-      return { type: "stepBy", delta: 1 };
+      return e.altKey ? { type: "moveStep", delta: 1 } : { type: "stepBy", delta: 1 };
     case "?":
       return { type: "help" };
   }

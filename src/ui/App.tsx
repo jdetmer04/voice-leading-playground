@@ -16,7 +16,7 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
   const a = routeKey(
-    { key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, inInput, repeat: e.repeat },
+    { key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, inInput, repeat: e.repeat },
     { mode: st.mode, hasCandidates: st.next.candidates.length > 0, helpOpen: st.helpOpen },
   );
   if (!a) {
@@ -24,6 +24,8 @@ function onKeyDown(e: KeyboardEvent) {
     if (st.mode === "next" && !inInput && e.key.length === 1 && !e.ctrlKey && !e.metaKey) actions.openNext();
     return;
   }
+  // Ctrl+C with page text selected copies the text, not the step.
+  if (a.type === "copy" && window.getSelection()?.toString()) return;
   e.preventDefault();
   if (a.type !== "nudge" && e.repeat) return;
   switch (a.type) {
@@ -65,6 +67,14 @@ function onKeyDown(e: KeyboardEvent) {
       return actions.deleteStep();
     case "stepBy":
       return actions.stepBy(a.delta);
+    case "moveStep":
+      return actions.moveSelected(a.delta);
+    case "copy":
+      return actions.copyStep();
+    case "paste":
+      return a.voiceLed ? actions.pasteVoiceLed() : actions.pasteStep();
+    case "duplicate":
+      return actions.duplicateStep();
     case "commit":
       return actions.commitNext();
     case "cancel":
@@ -103,6 +113,10 @@ const SHEET: [string, string, string][] = [
   ["Nudge", "Esc", "Discard the draft / stop playback"],
   ["Nudge", "← / →", "Select the previous / next step"],
   ["Nudge", "Delete / Backspace", "Delete the selected step"],
+  ["Nudge", "Alt + ← / →", "Move the selected step earlier / later (or drag it in the history)"],
+  ["Nudge", "Ctrl+C / Ctrl+V", "Copy the selected step (or draft) / paste it after the selected step"],
+  ["Nudge", "Ctrl+Shift+V", "Paste the copied chord, voice-led from the selected step"],
+  ["Nudge", "Ctrl+D", "Duplicate the selected step"],
   ["Nudge", "N", "Open Next chord (focus the symbol input)"],
   ["Nudge", "F", "Open Next chord with the function picker focused"],
   ["Nudge", "Space", "Replay the last move (with a draft: selected step → draft)"],
